@@ -59,7 +59,7 @@ This is one directly comparable before-and-after run, not a repeated-run confide
 
 ## Requirements
 
-- Node.js 26 or newer;
+- Node.js 26.15.1 or newer;
 - installed repository dependencies;
 - `GH_TOKEN`, `GITHUB_TOKEN`, or an authenticated GitHub CLI with read access to every input PR;
 - the model provider key pi needs, exported as `*_API_KEY` (for example `OPENCODE_API_KEY`).
