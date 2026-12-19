@@ -258,7 +258,7 @@ Pull request text, comments, diffs, repository files, and linked GitHub content 
 
 ## Run it locally
 
-Requirements: Node.js 26+, a GitHub token (`GH_TOKEN`, or `gh auth token`), and a model key.
+Requirements: Node.js 26.15.1 or later (26.15.1 fixes [CVE-2026-143945](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability)), a GitHub token (`GH_TOKEN`, or `gh auth token`), and a model key.
 
 ```bash
 npm ci

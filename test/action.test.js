@@ -107,6 +107,38 @@ test("the action posts as github-actions[bot] unless an App token is configured"
 
 const fixAction = fs.readFileSync(path.join(root, "fix", "action.yml"), "utf8")
 
+test("managed Node.js runtimes include the JSON.parse memory-corruption fix", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"))
+  assert.equal(manifest.engines.node, ">=26.15.1")
+
+  for (const file of [
+    "action.yml",
+    "fix/action.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/nibble-review.yml"
+  ]) {
+    const yaml = fs.readFileSync(path.join(root, file), "utf8")
+    const versions = [...yaml.matchAll(/node-version: ([^\n]+)/gu)].map(match => match[1])
+    const setupSteps = yaml.match(/uses: actions\/setup-node@/gu) ?? []
+    assert.equal(versions.length, setupSteps.length, file)
+    assert.ok(versions.length > 0, file)
+    assert.deepEqual(
+      versions,
+      versions.map(() => "26.15.1"),
+      file
+    )
+  }
+
+  const sandbox = fs.readFileSync(path.join(root, "bin", "fix-sandbox.sh"), "utf8")
+  assert.match(fixAction, /default: node:26\.15\.1-bookworm/u)
+  assert.match(sandbox, /image="\$\{SANDBOX_IMAGE:-node:26\.15\.1-bookworm\}"/u)
+
+  const dogfood = fs.readFileSync(path.join(root, ".github", "workflows", "nibble-review.yml"), "utf8")
+  const setup = dogfood.indexOf("name: Set up patched Node.js")
+  const pinnedAction = dogfood.indexOf("- uses: adlrocha/nibble-review@")
+  assert.ok(setup >= 0 && pinnedAction > setup, "the patched runtime is installed before the pinned action")
+})
+
 /** Splits a composite action into its steps, keyed by step name. */
 function steps(yaml) {
   return Object.fromEntries(
