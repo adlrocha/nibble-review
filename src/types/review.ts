@@ -11,6 +11,7 @@ import type {
 } from "../services/github/client.js"
 import type { DiffFile, ValidCommentRanges } from "../lib/review-diff.js"
 import type { ReviewPayload } from "../services/github/review-serializer.js"
+import type { LandVerdict } from "../lib/land.js"
 import type { LaneAssessment, ValidatedReviewQueue } from "../lib/review-queue.js"
 import type { AuditedReview } from "../components/phases/review-audit.js"
 import type { ReviewGateResult } from "../components/phases/review-gate.js"
@@ -117,7 +118,13 @@ export type GateDraft = {
 
 export type ReviewDraft = ReviewedDraft | GateDraft
 
-export type PublishedReview = (ReviewedDraft & { payload: ReviewPayload }) | GateDraft
+export type PublishedReview =
+  | (ReviewedDraft & {
+      payload: ReviewPayload
+      /** The application's verdict, for callers that don't read the rendered body. */
+      verdict: LandVerdict
+    })
+  | GateDraft
 
 /** One provider attempt recorded even when no publishable review is produced. */
 export type ReviewAttempt = {

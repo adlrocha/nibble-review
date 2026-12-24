@@ -1,5 +1,5 @@
 import { NotAnIssueError, type GitHubClient, type IssueSummary } from "../github/client.js"
-import type { LocalChange } from "./change.js"
+import { readLocalCommit, type LocalChange } from "./change.js"
 
 /** GitHub numbers start at 1, so this can never name a real pull request. */
 export const LOCAL_CHANGE_NUMBER = 0
@@ -47,7 +47,8 @@ export function createLocalClient(options: {
             number: LOCAL_CHANGE_NUMBER,
             title: change.title,
             body: change.description,
-            author: change.author ? { login: change.author } : null,
+            // Git knows a name, not a GitHub login; the commits carry it.
+            author: null,
             state: "open",
             isDraft: false,
             baseRefName: change.baseRef,
@@ -60,6 +61,10 @@ export function createLocalClient(options: {
       isLocal(number, repository) ? Promise.resolve(change.diff) : github.getPullRequestDiff(number, repository),
     listPullRequestCommits: (number, repository) =>
       isLocal(number, repository) ? Promise.resolve(change.commits) : github.listPullRequestCommits(number, repository),
+    // The branch's own commits exist only in the checkout.
+    getCommit: async (ref, repository = options.repository) =>
+      (repository === options.repository ? await readLocalCommit(change.workspace, ref) : null) ??
+      github.getCommit(ref, repository),
     listPullRequestClosingIssues: async (number, repository) => {
       if (!isLocal(number, repository)) {
         return github.listPullRequestClosingIssues(number, repository)

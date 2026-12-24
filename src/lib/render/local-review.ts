@@ -1,5 +1,5 @@
 import type { ReviewRunResult } from "../../types/review.js"
-import { parseVerdictMarker, stripLandMarkers, type LandVerdict } from "../land.js"
+import type { LandVerdict } from "../land.js"
 import { redactSecrets } from "../secret-redaction.js"
 
 /** Raised when the printed shape changes in a way callers must notice. */
@@ -23,22 +23,25 @@ function location(comment: { path: string; line: number; start_line?: number; si
   return `${comment.path}:${lines}${comment.side === "LEFT" ? " (removed)" : ""}`
 }
 
-/** Turns a finished dry run into the report an agent works through. */
-export function renderLocalReview(result: ReviewRunResult, secrets: readonly string[]): LocalReview {
-  const record = parseVerdictMarker(result.body)
-  if (result.status !== "reviewed" || !record) {
+/** Turns a finished dry run of `headSha` into the report an agent works through. */
+export function renderLocalReview(result: ReviewRunResult, headSha: string, secrets: readonly string[]): LocalReview {
+  if (result.publicationStatus === "failed") {
+    // For one, an issue it was judged against was edited while it ran.
+    throw new Error(`the local review is out of date: ${result.publicationError}`)
+  }
+  if (result.status !== "reviewed") {
     throw new Error(`the local review ended without a verdict (${result.status})`)
   }
   const { comments } = result.payload
   const sections = [
-    stripLandMarkers(result.body).trim(),
+    result.body.trim(),
     ...(comments.length > 0 ? ["## Findings"] : []),
     ...comments.map(comment => `### ${location(comment)}\n\n${comment.body.trim()}`)
   ]
   return {
     version: LOCAL_REVIEW_VERSION,
-    headSha: record.sha,
-    verdict: record.verdict,
+    headSha,
+    verdict: result.verdict,
     model: result.model,
     findings: comments.length,
     durationMs: result.durationMs,

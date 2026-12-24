@@ -57,7 +57,7 @@ export const ReviewPublication: AML.Component = async () => {
     const body = `${limited}${landRecord(github.request, verdict, "full", hasSevereFinding(findings))}`
     const validated = { ...draft.validated, conclusion: body }
     const payload = serializeReviewPayload(validated)
-    published = { ...draft, body, validated, payload }
+    published = { ...draft, body, validated, payload, verdict }
     plan = { kind: "review", prNumber: github.request.prNumber, payload, replies: validated.replies }
     expectation = { kind: "review", replies: validated.replies.length }
   } else {

@@ -224,11 +224,9 @@ async function reviewLocally(options: CliOptions, local: LocalOptions, env: Node
     eventPath: null,
     actor: null,
     triggerCommentId: null,
-    ignoreHistory: true,
-    // Makes the review carry the verdict record the report reads.
-    land: true
+    ignoreHistory: true
   })
-  return renderLocalReview(result, secretValues(env))
+  return renderLocalReview(result, change.headSha, secretValues(env))
 }
 
 /** Parses the executable edge and emits one complete in-memory result. */
