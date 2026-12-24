@@ -1,16 +1,21 @@
 #!/usr/bin/env node
 import { execFile } from "node:child_process"
-import { appendFileSync, realpathSync } from "node:fs"
+import { appendFileSync, readFileSync, realpathSync } from "node:fs"
 import { resolve } from "node:path"
 import { parseArgs, promisify } from "node:util"
 import { fileURLToPath } from "node:url"
 
 import { DEFAULT_REVIEW_CONCURRENCY, DEFAULT_REVIEW_MODEL } from "../config.js"
 import { renderGitHubStepSummary } from "../lib/render/github-summary.js"
+import { renderLocalReview } from "../lib/render/local-review.js"
+import { secretValues } from "../lib/secret-redaction.js"
 import { ReviewUnavailableError, runReview } from "../run-review.js"
-import { createGitHubClient } from "../services/github/client.js"
+import { createGitHubClient, type GitHubClient } from "../services/github/client.js"
+import type { ReviewRequest, ReviewRunResult } from "../types/review.js"
 import { DEFAULT_REVIEW_BOT_LOGIN, REVIEW_COMMAND, ReviewEvidence } from "../services/review-evidence.js"
 import { ReviewPreflight } from "../services/review-preflight.js"
+import { readLocalChange } from "../services/local/change.js"
+import { createLocalClient, LOCAL_CHANGE_NUMBER } from "../services/local/client.js"
 
 type CliOptions = {
   repository: string
@@ -19,12 +24,22 @@ type CliOptions = {
   model: string
   concurrency: number
   publish: boolean
+  /** Set when the change is an unpushed branch rather than a pull request. */
+  local: LocalOptions | null
+}
+
+type LocalOptions = {
+  base: string
+  head: string | undefined
+  title: string | undefined
+  descriptionFile: string | undefined
 }
 
 const execFileAsync = promisify(execFile)
 
 function usage(): string {
   return `usage: review_runner --repo <owner/repo> --pr <number> [options]
+       review_runner --repo <owner/repo> --local --base <ref> [options]
 
 Runs the review in memory. GitHub mutations are recorded by default; pass
 --publish explicitly to execute the exact validated publication plan.
@@ -34,6 +49,16 @@ Options:
   --model <provider/model>    pi reviewer model (default: ${DEFAULT_REVIEW_MODEL})
   --concurrency <number>      maximum parallel AML Agents (default: 6)
   --publish                   allow live GitHub mutations
+
+Reviewing a branch that has no pull request:
+  --local                     review the commits checked out in the workspace
+  --base <ref>                ref the branch will merge into
+  --head <name>               branch name to show for a detached checkout
+  --title <text>              title to review against (default: first commit subject)
+  --description <path>        file that stands in for the pull request body
+                              (default: the commit messages)
+
+A local run never writes to GitHub. It prints its verdict and Markdown report as JSON.
 `
 }
 
@@ -62,16 +87,44 @@ function model(options: { configured?: string; env: NodeJS.ProcessEnv }): string
   return DEFAULT_REVIEW_MODEL
 }
 
+/** Reads the flags that only make sense together with `--local`. */
+function localOptions(values: {
+  local?: boolean | undefined
+  publish?: boolean | undefined
+  pr?: string | undefined
+  base?: string | undefined
+  head?: string | undefined
+  title?: string | undefined
+  description?: string | undefined
+}): LocalOptions | null {
+  const { base, head, title, description } = values
+  if (!values.local) {
+    if ([base, head, title, description].some(value => value !== undefined)) {
+      throw new Error("--base, --head, --title and --description need --local")
+    }
+    return null
+  }
+  if (values.publish || values.pr) {
+    throw new Error("--local can't be combined with --publish or --pr")
+  }
+  return { base: required(base, "--base"), head, title, descriptionFile: description }
+}
+
 function parseOptions(argv: string[], env: NodeJS.ProcessEnv): CliOptions | null {
   const { values } = parseArgs({
     args: argv,
     options: {
+      base: { type: "string" },
       concurrency: { type: "string" },
+      description: { type: "string" },
+      head: { type: "string" },
       help: { type: "boolean", short: "h" },
+      local: { type: "boolean" },
       model: { type: "string" },
       pr: { type: "string" },
       publish: { type: "boolean" },
       repo: { type: "string" },
+      title: { type: "string" },
       workspace: { type: "string" }
     },
     strict: true
@@ -83,10 +136,11 @@ function parseOptions(argv: string[], env: NodeJS.ProcessEnv): CliOptions | null
   if (!repository.includes("/")) {
     throw new Error("repository must use owner/name format")
   }
+  const local = localOptions(values)
   const workspace = resolve(required(values.workspace || env.WORKSPACE || env.GITHUB_WORKSPACE, "WORKSPACE"))
   return {
     repository,
-    prNumber: positiveInteger(values.pr || env.PR_NUMBER, "PR_NUMBER"),
+    prNumber: local ? LOCAL_CHANGE_NUMBER : positiveInteger(values.pr || env.PR_NUMBER, "PR_NUMBER"),
     workspace,
     model: model({ configured: values.model, env }),
     concurrency: positiveInteger(
@@ -95,7 +149,8 @@ function parseOptions(argv: string[], env: NodeJS.ProcessEnv): CliOptions | null
     ),
     // Live mutation requires an explicit CLI flag; ambient CI variables cannot
     // silently turn a benchmark or local invocation into a publishing run.
-    publish: values.publish || false
+    publish: values.publish || false,
+    local
   }
 }
 
@@ -113,6 +168,67 @@ async function checkedOutHead(workspace: string): Promise<string> {
   throw new Error(`git returned an invalid checked-out commit in ${workspace}`)
 }
 
+/** Runs a review with the settings every entry point shares, bounded by the optional deadline. */
+async function review(
+  options: CliOptions,
+  env: NodeJS.ProcessEnv,
+  github: GitHubClient,
+  request: Pick<ReviewRequest, "eventName" | "eventPath" | "actor" | "triggerCommentId" | "ignoreHistory" | "land">
+): Promise<ReviewRunResult> {
+  const deadlineSeconds = reviewDeadlineSeconds(env.NIBBLE_REVIEW_DEADLINE_SECONDS)
+  const deadline = new AbortController()
+  const timer =
+    deadlineSeconds === null
+      ? null
+      : setTimeout(
+          () => deadline.abort(new Error(`review deadline of ${deadlineSeconds}s reached`)),
+          deadlineSeconds * 1000
+        )
+  return runReview({
+    request: {
+      ...request,
+      repository: options.repository,
+      prNumber: options.prNumber,
+      workspace: options.workspace,
+      workspaceHeadSha: await checkedOutHead(options.workspace),
+      botLogin: env.REVIEW_BOT_LOGIN || DEFAULT_REVIEW_BOT_LOGIN,
+      command: env.REVIEW_COMMAND || REVIEW_COMMAND
+    },
+    github,
+    actionMode: options.publish ? "live" : "dry-run",
+    model: options.model,
+    ...(env.REVIEW_THINKING_LEVEL?.trim() ? { thinkingLevel: env.REVIEW_THINKING_LEVEL.trim() } : {}),
+    reviewEmojis: env.REVIEW_EMOJIS !== "false",
+    maximumConcurrency: options.concurrency,
+    progress: line => process.stderr.write(`${line}\n`),
+    signal: deadline.signal,
+    ...laneCheckpointOptions(env)
+  }).finally(() => {
+    if (timer) {
+      clearTimeout(timer)
+    }
+  })
+}
+
+/** Reviews an unpushed branch. Ambient CI events and history describe other changes, so none are read. */
+async function reviewLocally(options: CliOptions, local: LocalOptions, env: NodeJS.ProcessEnv, github: GitHubClient) {
+  const change = await readLocalChange({
+    workspace: options.workspace,
+    base: local.base,
+    head: local.head,
+    title: local.title,
+    description: local.descriptionFile === undefined ? undefined : readFileSync(local.descriptionFile, "utf8")
+  })
+  const result = await review(options, env, createLocalClient({ github, repository: options.repository, change }), {
+    eventName: null,
+    eventPath: null,
+    actor: null,
+    triggerCommentId: null,
+    ignoreHistory: true
+  })
+  return renderLocalReview(result, change.headSha, secretValues(env))
+}
+
 /** Parses the executable edge and emits one complete in-memory result. */
 export async function main(argv = process.argv.slice(2), env = process.env): Promise<void> {
   const options = parseOptions(argv, env)
@@ -123,6 +239,10 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
 
   const token = required(env.GH_TOKEN || env.GITHUB_TOKEN, "GH_TOKEN")
   const github = createGitHubClient({ token, repository: options.repository })
+  if (options.local) {
+    process.stdout.write(`${JSON.stringify(await reviewLocally(options, options.local, env, github))}\n`)
+    return
+  }
   const trigger = ReviewEvidence.trigger({
     eventName: env.GITHUB_EVENT_NAME || null,
     eventPath: env.GITHUB_EVENT_PATH || null,
@@ -144,43 +264,13 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
     }
   }
 
-  const deadlineSeconds = reviewDeadlineSeconds(env.NIBBLE_REVIEW_DEADLINE_SECONDS)
-  const deadline = new AbortController()
-  const timer =
-    deadlineSeconds === null
-      ? null
-      : setTimeout(
-          () => deadline.abort(new Error(`review deadline of ${deadlineSeconds}s reached`)),
-          deadlineSeconds * 1000
-        )
-  const result = await runReview({
-    request: {
-      repository: options.repository,
-      prNumber: options.prNumber,
-      workspace: options.workspace,
-      workspaceHeadSha: await checkedOutHead(options.workspace),
-      botLogin: env.REVIEW_BOT_LOGIN || DEFAULT_REVIEW_BOT_LOGIN,
-      command: env.REVIEW_COMMAND || REVIEW_COMMAND,
-      eventName: trigger.eventName,
-      eventPath: env.GITHUB_EVENT_PATH || null,
-      actor: trigger.actor,
-      triggerCommentId,
-      ignoreHistory: env.REVIEW_IGNORE_HISTORY === "true",
-      land: env.REVIEW_LAND === "true"
-    },
-    github,
-    actionMode: options.publish ? "live" : "dry-run",
-    model: options.model,
-    ...(env.REVIEW_THINKING_LEVEL?.trim() ? { thinkingLevel: env.REVIEW_THINKING_LEVEL.trim() } : {}),
-    reviewEmojis: env.REVIEW_EMOJIS !== "false",
-    maximumConcurrency: options.concurrency,
-    progress: line => process.stderr.write(`${line}\n`),
-    signal: deadline.signal,
-    ...laneCheckpointOptions(env)
-  }).finally(() => {
-    if (timer) {
-      clearTimeout(timer)
-    }
+  const result = await review(options, env, github, {
+    eventName: trigger.eventName,
+    eventPath: env.GITHUB_EVENT_PATH || null,
+    actor: trigger.actor,
+    triggerCommentId,
+    ignoreHistory: env.REVIEW_IGNORE_HISTORY === "true",
+    land: env.REVIEW_LAND === "true"
   })
 
   // The result stays in memory; only the Agent-readable evidence files are
