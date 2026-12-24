@@ -4,6 +4,7 @@ import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
 import { REVIEW_CONTEXT_PATHS } from "../context/files.js"
 import { ReviewContextPrompt } from "../context/prompt.js"
 import { useReviewContext } from "../context/review-context.js"
+import { assertProviderAnswered } from "../../lib/provider-retries.js"
 import type { ReviewFinding, StagedReviewFinding } from "../../lib/review-queue.js"
 import { createReviewAuditTools } from "../../tools/review.js"
 
@@ -74,5 +75,7 @@ export const ReviewAudit: AML.Component<ReviewAuditProps> = async ({ children })
     )
   }
 
-  return evaluate(<AuditAgent findings={findings}>{laneHandoff}</AuditAgent>)
+  const assessment = await evaluate(<AuditAgent findings={findings}>{laneHandoff}</AuditAgent>)
+  assertProviderAnswered(assessment)
+  return assessment
 }

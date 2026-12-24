@@ -1851,3 +1851,16 @@ test("a lane that recovered after retries still counts", async t => {
   const result = await runReview(reviewOptions(t, fakeGitHub().client), () => provider)
   assert.equal(result.status, "reviewed")
 })
+
+test("an audit whose provider never came back fails instead of publishing unaudited findings", async t => {
+  const github = fakeGitHub()
+  await assert.rejects(
+    runReview(reviewOptions(t, github.client), () => reviewProvider({ auditSummary: retries })),
+    error => {
+      assert.equal(error.name, "ReviewUnavailableError")
+      assert.match(error.message, /the model provider failed and its retries ran out/u)
+      return true
+    }
+  )
+  assert.deepEqual(github.writes, [])
+})
