@@ -48,9 +48,18 @@ run = "npm run format:check"
 
 [[check.step]]
 name = "test"
-run = "npm run test"
+run = "npm test"
 
 [[check.step]]
-name = "build"
-run = "npm run build"
+name = "shell scripts"
+run = "mise x shellcheck@0.11.0 -- shellcheck bin/*.sh scripts/*.sh"
+
+[[check.step]]
+name = "workflows"
+run = "mise x actionlint@1.7.12 shellcheck@0.11.0 -- actionlint"
+
+# Needs Docker, and the build the tests make.
+[[check.step]]
+name = "sandbox"
+run = "bash scripts/test-sandbox.sh"
 after = ["test"]
