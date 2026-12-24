@@ -281,7 +281,9 @@ It runs the same lanes, audit and verdict as a live review, on the diff since th
 
 Commit first, and use a checkout nothing else is writing to, such as a temporary `git worktree`: agents read files from it, and the reviewer adds its `.nibble-review/` evidence there.
 
-It prints one JSON object: `version`, `headSha`, `verdict` (`lgtm`, `request-changes` or `block`), `model`, `findings` (the number of inline comments), `durationMs`, and `report`, the review as Markdown. Exit code 2 means no review was produced and another model may be tried. Every run is a full review: earlier local rounds aren't remembered, so a finding that is still open is reported again. To answer one instead of fixing it, put the reason in the description.
+It prints one JSON object: `version`, `headSha`, `verdict` (`lgtm`, `request-changes` or `block`), `model`, `findings` (how many the report lists), `durationMs`, `scope` (`full` or `follow-up`), `open` (the findings left, for the next run), and `report`, the review as Markdown. Exit code 2 means no review was produced and another model may be tried. To answer a finding instead of fixing it, put the reason in the description.
+
+Save that JSON and pass it to the next run with `--previous <path>`, and one Agent reviews only what changed since, instead of the six lanes reviewing everything again. It checks each open finding against the current code and can raise new ones. The application decides the verdict: a finding the Agent doesn't answer stays open. The run falls back to a full review, and says why on stderr, when the file can't be read, git can't compare the two commits, or the change since is over 80,000 characters. A follow-up never judges the change as a whole, so keep a full review as the last gate.
 
 Set `NIBBLE_REVIEW_LANE_CACHE` to a directory to keep finished lanes between local runs of the same head; they are signed with the key named by `API_KEY_ENV` (default `OPENCODE_API_KEY`). Reuse ignores the model, so use a fresh directory when comparing models.
 

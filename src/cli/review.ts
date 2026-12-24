@@ -6,6 +6,7 @@ import { parseArgs, promisify } from "node:util"
 import { fileURLToPath } from "node:url"
 
 import { DEFAULT_REVIEW_CONCURRENCY, DEFAULT_REVIEW_MODEL } from "../config.js"
+import { parsePreviousReview, type PreviousReview } from "../lib/follow-up.js"
 import { renderGitHubStepSummary } from "../lib/render/github-summary.js"
 import { renderLocalReview } from "../lib/render/local-review.js"
 import { secretValues } from "../lib/secret-redaction.js"
@@ -33,6 +34,7 @@ type LocalOptions = {
   head: string | undefined
   title: string | undefined
   descriptionFile: string | undefined
+  previousFile: string | undefined
 }
 
 const execFileAsync = promisify(execFile)
@@ -57,6 +59,8 @@ Reviewing a branch that has no pull request:
   --title <text>              title to review against (default: first commit subject)
   --description <path>        file that stands in for the pull request body
                               (default: the commit messages)
+  --previous <path>           JSON an earlier local run printed; only what changed
+                              since it is reviewed, unless that can't be compared
 
 A local run never writes to GitHub. It prints its verdict and Markdown report as JSON.
 `
@@ -96,18 +100,19 @@ function localOptions(values: {
   head?: string | undefined
   title?: string | undefined
   description?: string | undefined
+  previous?: string | undefined
 }): LocalOptions | null {
-  const { base, head, title, description } = values
+  const { base, head, title, description, previous } = values
   if (!values.local) {
-    if ([base, head, title, description].some(value => value !== undefined)) {
-      throw new Error("--base, --head, --title and --description need --local")
+    if ([base, head, title, description, previous].some(value => value !== undefined)) {
+      throw new Error("--base, --head, --title, --description and --previous need --local")
     }
     return null
   }
   if (values.publish || values.pr) {
     throw new Error("--local can't be combined with --publish or --pr")
   }
-  return { base: required(base, "--base"), head, title, descriptionFile: description }
+  return { base: required(base, "--base"), head, title, descriptionFile: description, previousFile: previous }
 }
 
 function parseOptions(argv: string[], env: NodeJS.ProcessEnv): CliOptions | null {
@@ -122,6 +127,7 @@ function parseOptions(argv: string[], env: NodeJS.ProcessEnv): CliOptions | null
       local: { type: "boolean" },
       model: { type: "string" },
       pr: { type: "string" },
+      previous: { type: "string" },
       publish: { type: "boolean" },
       repo: { type: "string" },
       title: { type: "string" },
@@ -168,12 +174,20 @@ async function checkedOutHead(workspace: string): Promise<string> {
   throw new Error(`git returned an invalid checked-out commit in ${workspace}`)
 }
 
+/** Whether findings carry their severity emoji. */
+function reviewEmojis(env: NodeJS.ProcessEnv): boolean {
+  return env.REVIEW_EMOJIS !== "false"
+}
+
 /** Runs a review with the settings every entry point shares, bounded by the optional deadline. */
 async function review(
   options: CliOptions,
   env: NodeJS.ProcessEnv,
   github: GitHubClient,
-  request: Pick<ReviewRequest, "eventName" | "eventPath" | "actor" | "triggerCommentId" | "ignoreHistory" | "land">
+  request: Pick<
+    ReviewRequest,
+    "eventName" | "eventPath" | "actor" | "triggerCommentId" | "ignoreHistory" | "land" | "previous"
+  >
 ): Promise<ReviewRunResult> {
   const deadlineSeconds = reviewDeadlineSeconds(env.NIBBLE_REVIEW_DEADLINE_SECONDS)
   const deadline = new AbortController()
@@ -198,7 +212,7 @@ async function review(
     actionMode: options.publish ? "live" : "dry-run",
     model: options.model,
     ...(env.REVIEW_THINKING_LEVEL?.trim() ? { thinkingLevel: env.REVIEW_THINKING_LEVEL.trim() } : {}),
-    reviewEmojis: env.REVIEW_EMOJIS !== "false",
+    reviewEmojis: reviewEmojis(env),
     maximumConcurrency: options.concurrency,
     progress: line => process.stderr.write(`${line}\n`),
     signal: deadline.signal,
@@ -210,6 +224,21 @@ async function review(
   })
 }
 
+/** Reads the report to continue from. Without a usable one the review is a full one, and stderr says why. */
+function readPreviousReview(path: string): PreviousReview | null {
+  let reason = "it isn't a report a follow-up can use"
+  try {
+    const previous = parsePreviousReview(readFileSync(path, "utf8"))
+    if (previous) {
+      return previous
+    }
+  } catch (error) {
+    reason = error instanceof Error ? error.message : String(error)
+  }
+  process.stderr.write(`↺ full review: can't continue from ${path}: ${reason}\n`)
+  return null
+}
+
 /** Reviews an unpushed branch. Ambient CI events and history describe other changes, so none are read. */
 async function reviewLocally(options: CliOptions, local: LocalOptions, env: NodeJS.ProcessEnv, github: GitHubClient) {
   const change = await readLocalChange({
@@ -219,14 +248,16 @@ async function reviewLocally(options: CliOptions, local: LocalOptions, env: Node
     title: local.title,
     description: local.descriptionFile === undefined ? undefined : readFileSync(local.descriptionFile, "utf8")
   })
+  const previous = local.previousFile === undefined ? null : readPreviousReview(local.previousFile)
   const result = await review(options, env, createLocalClient({ github, repository: options.repository, change }), {
     eventName: null,
     eventPath: null,
     actor: null,
     triggerCommentId: null,
-    ignoreHistory: true
+    ignoreHistory: true,
+    ...(previous ? { previous } : {})
   })
-  return renderLocalReview(result, change.headSha, secretValues(env))
+  return renderLocalReview(result, change.headSha, secretValues(env), reviewEmojis(env))
 }
 
 /** Parses the executable edge and emits one complete in-memory result. */

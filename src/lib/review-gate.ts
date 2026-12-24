@@ -310,6 +310,12 @@ export function compareReviewHistory(snapshot: ReviewSnapshot, workspace: string
   }
 }
 
+/** Compares the current head with a commit reviewed earlier, for callers that keep their own history. */
+export function compareWithCommit(snapshot: ReviewSnapshot, workspace: string, commitId: string): ReviewDelta {
+  const previous = { id: null, state: null, body: "", submittedAt: null, commitId }
+  return new ReviewDeltaBuilder(workspace).build(snapshot, previous)
+}
+
 /** Builds only the history needed by the routing Agent; full evidence lives in files. */
 function gateContext(
   snapshot: ReviewSnapshot,

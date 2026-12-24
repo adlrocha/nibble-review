@@ -284,6 +284,7 @@ function finished(overrides = {}) {
     verdict: "request-changes",
     model: "provider/model",
     durationMs: 1200,
+    audit: { findings: [] },
     payload: {
       comments: [
         { path: "a.ts", line: 9, start_line: 7, side: "RIGHT", body: "Uses sk-123456789." },
