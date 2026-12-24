@@ -1826,3 +1826,41 @@ test("a lane that returns no text is kept with the queue's neutral handoff", asy
     "Review completed without an additional assessment."
   )
 })
+
+const retries = "Retrying (attempt 1/3, waiting 2s)...Retrying (attempt 2/3, waiting 4s)...Retry finished, resuming."
+
+test("a lane whose provider never came back fails the review instead of passing it", async t => {
+  const laneCheckpointDirectory = checkpointDirectory(t)
+  const github = fakeGitHub()
+  const provider = reviewProvider({ laneSummaries: { "intent-contract": retries } })
+  await assert.rejects(
+    runReview(reviewOptions(t, github.client, { laneCheckpointDirectory, laneCheckpointSecret }), () => provider),
+    error => {
+      assert.equal(error.name, "ReviewUnavailableError")
+      assert.match(error.message, /intent-contract: the model provider failed and its retries ran out/u)
+      return true
+    }
+  )
+  assert.deepEqual(github.writes, [])
+  // The fallback model must run this lane itself.
+  assert.throws(() => readCheckpoint(laneCheckpointDirectory, "intent-contract"))
+})
+
+test("a lane that recovered after retries still counts", async t => {
+  const provider = reviewProvider({ laneSummaries: { "intent-contract": `${retries}Checked the contract.` } })
+  const result = await runReview(reviewOptions(t, fakeGitHub().client), () => provider)
+  assert.equal(result.status, "reviewed")
+})
+
+test("an audit whose provider never came back fails instead of publishing unaudited findings", async t => {
+  const github = fakeGitHub()
+  await assert.rejects(
+    runReview(reviewOptions(t, github.client), () => reviewProvider({ auditSummary: retries })),
+    error => {
+      assert.equal(error.name, "ReviewUnavailableError")
+      assert.match(error.message, /the model provider failed and its retries ran out/u)
+      return true
+    }
+  )
+  assert.deepEqual(github.writes, [])
+})
