@@ -296,7 +296,7 @@ npm run format:check
 npm test
 ```
 
-CI also runs `shellcheck`, `actionlint` and the sandbox check. `nibble check` ([adlrocha/nibble](https://github.com/adlrocha/nibble)) runs all of them plus a local review, from the `[check]` table in `.nibble/sdlc.toml`; it needs [mise](https://mise.jdx.dev) for the two linters, and Docker. [eval/README.md](eval/README.md) documents the evaluation harness used to compare models and reviewer changes on a fixed PR corpus.
+CI also runs `shellcheck`, `actionlint` and the sandbox check. `nibble check` ([adlrocha/nibble](https://github.com/adlrocha/nibble)) runs all of them plus a local review, from the `[check]` table in `.nibble/sdlc.toml`; it needs [mise](https://mise.jdx.dev) for the two linters, Docker, `OPENCODE_API_KEY`, and a signed-in GitHub CLI (`gh auth login`). [eval/README.md](eval/README.md) documents the evaluation harness used to compare models and reviewer changes on a fixed PR corpus.
 
 ## Versioning
 

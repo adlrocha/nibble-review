@@ -40,10 +40,10 @@ always_human = [
 # Tried when the first model gives no review. The action's own default.
 review_fallback_model = "opencode-go/minimax-m3"
 
-# A new worktree has no dependencies yet.
+# Installs in a new worktree, and again when the lockfile is newer than what is installed.
 [[check.step]]
 name = "dependencies"
-run = "[ -d node_modules ] || HUSKY=0 npm ci --ignore-scripts"
+run = "[ node_modules/.package-lock.json -nt package-lock.json ] || HUSKY=0 npm ci --ignore-scripts"
 
 [[check.step]]
 name = "lint"
