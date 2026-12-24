@@ -82,7 +82,15 @@ export async function readLocalCommit(workspace: string, ref: string): Promise<R
     return null
   }
   // Without renames, both listings name each file once and in the same order.
-  const show = ["show", "-z", "--first-parent", "-m", "--no-renames", "--no-ext-diff", "--no-textconv", "--format="]
+  const show = [
+    "show",
+    "-z",
+    "--diff-merges=first-parent",
+    "--no-renames",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--format="
+  ]
   const [log, statuses, counts] = await Promise.all([
     git(workspace, ["log", "-z", "-1", COMMIT_FORMAT, sha]),
     git(workspace, [...show, "--name-status", sha]),

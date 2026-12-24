@@ -11,7 +11,7 @@ import { main } from "../../dist/cli/review.js"
 import { renderLocalReview } from "../../dist/lib/render/local-review.js"
 import { runReview } from "../../dist/run-review.js"
 import { NotAnIssueError } from "../../dist/services/github/client.js"
-import { readLocalChange } from "../../dist/services/local/change.js"
+import { readLocalChange, readLocalCommit } from "../../dist/services/local/change.js"
 import { closingReferences, createLocalClient, LOCAL_CHANGE_NUMBER } from "../../dist/services/local/client.js"
 
 const REPOSITORY = "owner/repository"
@@ -121,6 +121,13 @@ test("commits that were never pushed are read from the checkout, others from Git
   assert.equal((await client.getCommit(change.headSha, "other/repo")).sha, `other/repo@${change.headSha}`)
 })
 
+test("a merge commit lists only what it brought into the branch", async t => {
+  const { workspace } = branchFixture(t)
+  git(workspace, "merge", "--no-ff", "-m", "Merge main", "main")
+  const { files } = await readLocalCommit(workspace, "HEAD")
+  assert.deepEqual(files, [{ filename: "unrelated.ts", status: "added", additions: 1, deletions: 0 }])
+})
+
 test("a personal git config can't change the diff the reviewer parses", async t => {
   const { workspace } = branchFixture(t)
   const plain = await readLocalChange({ workspace, base: "main" })
@@ -149,6 +156,18 @@ test("closing references follow GitHub's keywords and appear once", () => {
     { repository: REPOSITORY, number: 1 },
     { repository: REPOSITORY, number: 2 },
     { repository: "other/repo", number: 3 }
+  ])
+})
+
+test("closing references also match issue links", () => {
+  const description = [
+    "Fixes https://github.com/other/repo/issues/12.",
+    `Closes: http://github.com/${REPOSITORY}/issues/7#issuecomment-1 and closes #7`,
+    "See https://github.com/other/repo/issues/13, fixes https://example.com/other/repo/issues/14"
+  ].join("\n")
+  assert.deepEqual(closingReferences(description, REPOSITORY), [
+    { repository: "other/repo", number: 12 },
+    { repository: REPOSITORY, number: 7 }
   ])
 })
 

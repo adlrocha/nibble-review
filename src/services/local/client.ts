@@ -4,8 +4,9 @@ import { readLocalCommit, type LocalChange } from "./change.js"
 /** GitHub numbers start at 1, so this can never name a real pull request. */
 export const LOCAL_CHANGE_NUMBER = 0
 
-/** GitHub's own closing keywords, with an optional `owner/repo` before the number. */
-const CLOSING_REFERENCE = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:([\w.-]+\/[\w.-]+))?#([1-9]\d*)\b/giu
+/** GitHub's own closing keywords, before `#1`, `owner/repo#1` or a link to an issue. */
+const CLOSING_REFERENCE =
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|([\w.-]+\/[\w.-]+)?#)([1-9]\d*)\b/giu
 
 /** Lists the issues a description says it closes, each once. */
 export function closingReferences(
@@ -13,8 +14,8 @@ export function closingReferences(
   repository: string
 ): Array<{ repository: string; number: number }> {
   const references = [...description.matchAll(CLOSING_REFERENCE)].map(match => ({
-    repository: match[1] || repository,
-    number: Number(match[2])
+    repository: match[1] || match[2] || repository,
+    number: Number(match[3])
   }))
   return [...new Map(references.map(item => [`${item.repository}#${item.number}`, item])).values()]
 }
