@@ -149,20 +149,25 @@ test("an open finding and a new one both keep the change from passing", async t 
 })
 
 test("a finding the agent skips, or answers both ways, stays open", () => {
-  const previous = ["a", "b", "c", "d"].map((body, index) => ({ id: `PREV-${index + 1}`, finding: inline({ body }) }))
+  const previous = ["a", "b", "c", "d", "e"].map((body, index) => ({
+    id: `PREV-${index + 1}`,
+    finding: inline({ body })
+  }))
   const answer = {
     summary: "Done.",
     previous: [
       { id: "PREV-1", status: "fixed", reason: "Gone." },
       { id: "PREV-1", status: "open", reason: "Not gone." },
       { id: "PREV-3", status: "settled", reason: "Documented." },
+      { id: "PREV-5", status: "fixed", reason: "Gone." },
+      { id: "PREV-5", status: "settled", reason: "Documented." },
       { id: "PREV-4", status: "fixed", reason: "Gone." },
       { id: "PREV-9", status: "open", reason: "Invented." }
     ]
   }
   assert.deepEqual(
     stillOpen(previous, answer).map(finding => finding.body),
-    ["a", "b"]
+    ["a", "b", "e"]
   )
 })
 
@@ -243,6 +248,29 @@ test("findings without a line are listed, and secrets are hidden from what is ke
   )
   assert.equal(review.report, "Summary.\n\n## Findings\n\n### Whole change\n\nUses [redacted].\n")
   assert.doesNotMatch(JSON.stringify(review), /sk-123456789/u)
+})
+
+test("a report that can't be read is explained, and never stops the run", async t => {
+  const { workspace } = reviewedBranch(t)
+  const written = []
+  t.mock.method(process.stderr, "write", text => written.push(text))
+  const flags = ["--repo", REPOSITORY, "--local", "--base", "main", "--workspace", workspace]
+  // No model can answer here, so the review itself fails after the fallback.
+  const env = { GH_TOKEN: "token", REVIEW_MODEL: "missing/model", NIBBLE_REVIEW_DEADLINE_SECONDS: "1" }
+  await assert.rejects(main([...flags, "--previous", path.join(workspace, "none.json")], env), /review unsuccessful/u)
+  assert.match(written.join(""), /full review: can't continue from .*none\.json: ENOENT/u)
+})
+
+test("follow-up findings respect the emoji setting", () => {
+  const result = {
+    status: "followed-up",
+    findings: [inline()],
+    body: "Summary.",
+    publicationStatus: "completed",
+    durationMs: 1
+  }
+  assert.match(renderLocalReview(result, "sha", []).report, /:large_orange_diamond:/u)
+  assert.doesNotMatch(renderLocalReview(result, "sha", [], false).report, /:large_orange_diamond:/u)
 })
 
 test("only a report with a commit and its open findings can be continued", () => {

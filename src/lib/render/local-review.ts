@@ -29,11 +29,11 @@ function location(comment: { path: string; line: number; start_line?: number; si
 }
 
 /** A finding as a report section; one without a line is about the whole change. */
-function section(finding: ReviewFinding): string {
+function section(finding: ReviewFinding, reviewEmojis: boolean): string {
   if (finding.kind !== "inline") {
     return `### Whole change\n\n${finding.body.trim()}`
   }
-  const comment = ReviewQueue.comment(finding, true)
+  const comment = ReviewQueue.comment(finding, reviewEmojis)
   return `### ${location(comment)}\n\n${comment.body}`
 }
 
@@ -47,7 +47,12 @@ function redactFinding(finding: ReviewFinding, secrets: readonly string[]): Revi
 }
 
 /** Turns a finished dry run of `headSha` into the report an agent works through. */
-export function renderLocalReview(result: ReviewRunResult, headSha: string, secrets: readonly string[]): LocalReview {
+export function renderLocalReview(
+  result: ReviewRunResult,
+  headSha: string,
+  secrets: readonly string[],
+  reviewEmojis = true
+): LocalReview {
   if (result.publicationStatus === "failed") {
     // For one, an issue it was judged against was edited while it ran.
     throw new Error(`the local review is out of date: ${result.publicationError}`)
@@ -59,7 +64,7 @@ export function renderLocalReview(result: ReviewRunResult, headSha: string, secr
   const open = isFull ? result.audit.findings : result.findings
   const findings = isFull
     ? result.payload.comments.map(comment => `### ${location(comment)}\n\n${comment.body.trim()}`)
-    : open.map(section)
+    : open.map(finding => section(finding, reviewEmojis))
   const sections = [result.body.trim(), ...(findings.length > 0 ? ["## Findings"] : []), ...findings]
   return {
     version: LOCAL_REVIEW_VERSION,

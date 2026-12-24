@@ -80,14 +80,14 @@ export function planFollowUp(
 /**
  * Keeps every earlier finding the reviewer didn't explicitly close.
  *
- * An unanswered finding, or one answered both ways, stays open: silence never
- * clears a finding.
+ * An unanswered finding, or one with contradicting answers, stays open: only
+ * one clear answer closes it.
  */
 export function stillOpen(previous: readonly PreviousFinding[], answer: FollowUpAnswer): ReviewFinding[] {
   return previous
     .filter(({ id }) => {
-      const statuses = answer.previous.filter(item => item.id === id).map(item => item.status)
-      return statuses.length === 0 || statuses.includes("open")
+      const statuses = new Set(answer.previous.filter(item => item.id === id).map(item => item.status))
+      return statuses.size !== 1 || statuses.has("open")
     })
     .map(({ finding }) => finding)
 }
