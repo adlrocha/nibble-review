@@ -66,6 +66,8 @@ export type ReviewContextValue = Readonly<{
   outcome: ReviewOutcome
   snapshot: ReviewSnapshot
   model: string
+  /** Tells whoever watches the run why it took the path it did. */
+  note: (line: string) => unknown
   /** Finished lanes kept for this head and base, or null when checkpoints are off. */
   checkpoints: Readonly<{ store: LaneCheckpoints; scope: LaneCheckpointScope }> | null
 }>
@@ -79,6 +81,7 @@ export type ReviewContextEnvironment = Readonly<{
   model: string
   reviewEmojis: boolean
   checkpoints: LaneCheckpoints | null
+  note: (line: string) => unknown
 }>
 
 export type ReviewContextEnvironmentOptions = {
@@ -89,6 +92,7 @@ export type ReviewContextEnvironmentOptions = {
   reviewEmojis: boolean
   /** Where finished lanes are kept between attempts; omitted turns checkpoints off. */
   checkpoints?: LaneCheckpoints | null
+  progress?: ((line: string) => unknown) | undefined
 }
 
 /**
@@ -112,7 +116,8 @@ export function createReviewContextEnvironment(options: ReviewContextEnvironment
     outcome: new ReviewOutcome(),
     model: options.model,
     reviewEmojis: options.reviewEmojis,
-    checkpoints: options.checkpoints ?? null
+    checkpoints: options.checkpoints ?? null,
+    note: options.progress ?? (() => undefined)
   }
 }
 
@@ -128,7 +133,7 @@ type ReviewContextProviderProps = AML.PropsWithRequiredChildren<{
 }>
 
 export const ReviewContextProvider: AML.Component<ReviewContextProviderProps> = async ({ environment, children }) => {
-  const { github, actions, outcome, model, reviewEmojis, checkpoints } = environment
+  const { github, actions, outcome, model, reviewEmojis, checkpoints, note } = environment
   const snapshot = await github.snapshot()
 
   // Reject a stale checkout before constructing any Agent-facing review state.
@@ -159,6 +164,7 @@ export const ReviewContextProvider: AML.Component<ReviewContextProviderProps> = 
     snapshot,
     outcome,
     model,
+    note,
     checkpoints: checkpointsFor(checkpoints, snapshot)
   }
 

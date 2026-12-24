@@ -78,6 +78,7 @@ export async function runReview(
     actionMode: options.actionMode,
     model: options.model,
     reviewEmojis: options.reviewEmojis !== false,
+    progress: options.progress,
     checkpoints:
       options.laneCheckpointDirectory && options.laneCheckpointSecret
         ? new LaneCheckpoints(options.laneCheckpointDirectory, options.laneCheckpointSecret, options.progress)

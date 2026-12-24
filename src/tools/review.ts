@@ -9,7 +9,7 @@ import {
   ReplyFindingSchema,
   type ReviewFinding,
   type ReviewQueue,
-  type ReviewLaneName,
+  type FindingAuthor,
   type StagedReviewFinding
 } from "../lib/review-queue.js"
 import type { ReviewSnapshot } from "../types/review.js"
@@ -61,8 +61,8 @@ function normalizeReviewLine(value: z.infer<typeof ReviewLineSchema>): { line: n
   return { line: end, start_line: start }
 }
 
-/** Grants one lane its complete in-memory review surface. */
-export function createLaneReviewTools(review: ReviewQueue, lane: ReviewLaneName) {
+/** Grants one lane, or a follow-up, its complete in-memory review surface. */
+export function createLaneReviewTools(review: ReviewQueue, lane: FindingAuthor) {
   return {
     addReviewNote: defineTool({
       name: "add_review_note",

@@ -18,6 +18,10 @@ export const REVIEW_LANES = {
 export type ReviewLaneName = keyof typeof REVIEW_LANES
 export const REVIEW_LANE_NAMES = Object.keys(REVIEW_LANES) as [ReviewLaneName, ...ReviewLaneName[]]
 
+/** Who can stage findings: a specialist lane, or the one reviewer of a follow-up. */
+export type FindingAuthor = ReviewLaneName | "follow-up"
+const FINDING_ID_PREFIX: Record<FindingAuthor, string> = { ...REVIEW_LANES, "follow-up": "NEW" }
+
 export const ReviewSeveritySchema = z.enum(["critical", "high", "low", "question", "nit"])
 export type ReviewSeverity = z.infer<typeof ReviewSeveritySchema>
 export const ReviewDemotionSeveritySchema = z.enum(["high", "low", "nit"])
@@ -116,7 +120,7 @@ export type LaneAssessment = z.infer<typeof LaneAssessmentSchema>
  * note the auditor stages directly. Audit ownership stays outside
  * REVIEW_LANES so lane completion and assessments remain lane-only.
  */
-export type FindingOwner = ReviewLaneName | "audit"
+export type FindingOwner = FindingAuthor | "audit"
 
 export type StagedReviewFinding = {
   id: string
@@ -182,7 +186,7 @@ export class ReviewQueue {
   readonly #options: ReviewQueueOptions
   readonly #findings: StagedReviewFinding[] = []
   readonly #findingIds = new Map<string, string>()
-  readonly #laneSequences = new Map<ReviewLaneName, number>()
+  readonly #laneSequences = new Map<FindingAuthor, number>()
   #auditNoteSequence = 0
   readonly #assessments = new Map<ReviewLaneName, LaneAssessment>()
   #auditFindings: Map<string, StagedReviewFinding> | undefined
@@ -219,7 +223,7 @@ export class ReviewQueue {
   }
 
   /** Validates and idempotently stages one lane-owned finding for semantic audit. */
-  add(lane: ReviewLaneName, value: ReviewFinding): { id: string } {
+  add(lane: FindingAuthor, value: ReviewFinding): { id: string } {
     if (this.#auditFindings) {
       throw new Error("cannot add review findings after audit started")
     }
@@ -242,7 +246,7 @@ export class ReviewQueue {
     // Lane-local counters stay deterministic even when Parallel completes in a
     // different order, and the lane prefix makes every audit ID unambiguous.
     const sequence = (this.#laneSequences.get(lane) || 0) + 1
-    const id = `${REVIEW_LANES[lane]}-${sequence}`
+    const id = `${FINDING_ID_PREFIX[lane]}-${sequence}`
     this.#laneSequences.set(lane, sequence)
     this.#findingIds.set(key, id)
     this.#findings.push({ id, lane, finding })
@@ -540,10 +544,8 @@ export class ReviewQueue {
     })
   }
 
-  private static comment(
-    finding: Extract<ReviewFinding, { kind: "inline" }>,
-    reviewEmojis: boolean
-  ): ReviewInlineComment {
+  /** Renders an inline finding as the comment its author sees, severity included. */
+  static comment(finding: Extract<ReviewFinding, { kind: "inline" }>, reviewEmojis: boolean): ReviewInlineComment {
     return ReviewQueue.normalizeComment({
       kind: finding.comment_type || "comment",
       path: finding.path,

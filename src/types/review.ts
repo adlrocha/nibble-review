@@ -10,9 +10,10 @@ import type {
   ReviewThread
 } from "../services/github/client.js"
 import type { DiffFile, ValidCommentRanges } from "../lib/review-diff.js"
+import type { PreviousReview } from "../lib/follow-up.js"
 import type { ReviewPayload } from "../services/github/review-serializer.js"
 import type { LandVerdict } from "../lib/land.js"
-import type { LaneAssessment, ValidatedReviewQueue } from "../lib/review-queue.js"
+import type { LaneAssessment, ReviewFinding, ValidatedReviewQueue } from "../lib/review-queue.js"
 import type { AuditedReview } from "../components/phases/review-audit.js"
 import type { ReviewGateResult } from "../components/phases/review-gate.js"
 import type { GitHubActionReceipt } from "../services/github/actions.js"
@@ -38,6 +39,8 @@ export type ReviewRequest = {
   ignoreHistory: boolean
   /** True when the repository opted into land: reviews add "where to look" and the verdict record land reads. */
   land?: boolean
+  /** An earlier local review to continue from: only what changed since it is reviewed. */
+  previous?: PreviousReview
 }
 
 export type ReviewTrigger = {
@@ -118,7 +121,19 @@ export type GateDraft = {
 
 export type ReviewDraft = ReviewedDraft | GateDraft
 
+/** A local review of only what changed since the last one. */
+export type FollowedUpReview = {
+  status: "followed-up"
+  /** The commit the last review covered. */
+  since: string | null
+  /** Earlier findings that remain, then the new ones. */
+  findings: ReviewFinding[]
+  verdict: LandVerdict
+  body: string
+}
+
 export type PublishedReview =
+  | FollowedUpReview
   | (ReviewedDraft & {
       payload: ReviewPayload
       /** The application's verdict, for callers that don't read the rendered body. */
@@ -156,5 +171,7 @@ type ReviewRunMetadata = {
 export type ReviewedRunResult = Extract<PublishedReview, { status: "reviewed" }> & ReviewRunMetadata
 export type GateRunResult = Extract<PublishedReview, { status: "answered" | "no-review" }> & ReviewRunMetadata
 
+export type FollowUpRunResult = FollowedUpReview & ReviewRunMetadata
+
 /** One typed in-memory result consumed by the CLI and eval exporter. */
-export type ReviewRunResult = ReviewedRunResult | GateRunResult
+export type ReviewRunResult = ReviewedRunResult | GateRunResult | FollowUpRunResult

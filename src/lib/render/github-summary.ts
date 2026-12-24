@@ -47,7 +47,7 @@ export function renderGitHubStepSummary(result: ReviewRunResult): string {
 | Repository | ${result.repository} |
 | Pull request | ${result.prNumber} |
 | Outcome | ${result.status} |
-| Gate decision | ${result.gate.decision} |
+| Gate decision | ${"gate" in result ? result.gate.decision : "none"} |
 | Duration | ${formatDuration(result.durationMs)} |
 | Agent turns | ${formatNumber(result.usage.agentCalls)} |
 | Input tokens | ${formatNumber(result.usage.inputTokens)} |
