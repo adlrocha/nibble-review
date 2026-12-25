@@ -1862,6 +1862,14 @@ test("a review whose summary is a stand-in word fails instead of being published
   assert.deepEqual(github.writes, [])
 })
 
+test("a stand-in recommendation is left out of the review", async t => {
+  const github = fakeGitHub()
+  const synthesis = { direct_answer: null, summary: "Adds a retry to the export.", recommendation: "placeholder" }
+  const result = await runReview(reviewOptions(t, github.client), () => reviewProvider({ synthesis }))
+  assert.match(result.body, /Adds a retry to the export\./u)
+  assert.doesNotMatch(result.body, /placeholder|## Recommendations/u)
+})
+
 test("an audit whose provider never came back fails instead of publishing unaudited findings", async t => {
   const github = fakeGitHub()
   await assert.rejects(

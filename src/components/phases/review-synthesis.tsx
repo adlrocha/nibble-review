@@ -16,6 +16,11 @@ import { useReviewContext } from "../context/review-context.js"
 /** Words a model leaves in a required field it never filled in. */
 const STAND_IN = /^\W*(?:placeholder|todo|tbd|n\/a|summary|text|string)\W*$/iu
 
+/** An optional field with only a stand-in word counts as left out. */
+function dropStandIn(value: string | null): string | null {
+  return value !== null && STAND_IN.test(value) ? null : value
+}
+
 const SummarySchema = z
   .string()
   .trim()
@@ -166,11 +171,11 @@ export const ReviewSynthesis: AML.Component<ReviewSynthesisProps> = async ({ chi
   const directAnswer = topLevelActionItems.length > 0 ? synthesis.direct_answer : null
   // An LGTM has no required work regardless of prose a provider returns
   // against the structured contract.
-  const recommendation = finalVerdict === "✅ LGTM" ? null : synthesis.recommendation
+  const recommendation = finalVerdict === "✅ LGTM" ? null : dropStandIn(synthesis.recommendation)
   // Synthesis owns semantic continuity. The complete summary remains a safe
   // fallback, while known missing comparison anchors fail closed even if the
   // provider returns relative prose against the contract.
-  const sinceLastReview = canUseSinceLastReview ? synthesis.since_last_review : null
+  const sinceLastReview = canUseSinceLastReview ? dropStandIn(synthesis.since_last_review) : null
   const summary = sinceLastReview || synthesis.summary
   const summaryHeading = sinceLastReview ? "Since last review" : "Review Summary"
   const whereToLook = review.github.request.land ? synthesis.where_to_look : null
