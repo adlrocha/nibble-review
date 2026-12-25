@@ -208,7 +208,9 @@ test("code from the base branch gets a full review, and documentation doesn't", 
     ["package-lock.json", "review"],
     ["src/instructions/lane.md", "review"],
     ["docs/site/worker.js", "review"],
-    ["docs/guide.md", "agent"]
+    ["docs/page.mdx", "review"],
+    ["docs/guide.md", "agent"],
+    ["packages/app/docs/guide.md", "agent"]
   ]) {
     const { repo, reviewed, defaultBranch } = createRepo()
     git(repo, ["checkout", defaultBranch])

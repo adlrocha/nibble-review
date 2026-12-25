@@ -20,8 +20,8 @@ export const PLAIN_DIFF_FLAGS = ["--no-color", "--no-ext-diff", "--no-textconv"]
 /** Enough names to steer the Agent without flooding its prompt; it can search for the rest. */
 const MAX_SHARED_NAMES = 100
 
-/** Only these are never read at run time. Other Markdown may be an Agent's instructions or a page. */
-const DOCUMENTATION = /^docs\/.*\.(?:md|txt)$|(?:^|\/)(?:README|CHANGELOG|LICENSE)(?:\.(?:md|txt))?$/iu
+/** Only these are never read at run time. Other Markdown may be an Agent's instructions, and MDX runs code. */
+const DOCUMENTATION = /(?:^|\/)docs\/.*\.(?:md|txt)$|(?:^|\/)(?:README|CHANGELOG|LICENSE)(?:\.(?:md|txt))?$/iu
 const DEFINITION =
   /\b(?:function|const|let|var|class|interface|type|enum|def|fn|func|struct|trait|table|view|procedure)\s+[`"']?([A-Za-z_$][\w$]{2,})/giu
 const NAME = /[A-Za-z_$][\w$]{2,}/gu
