@@ -4,10 +4,10 @@ import { join } from "node:path"
 /**
  * How long an Agent waits out a busy provider. pi gives up after 14 seconds by
  * default, but two reviews at once can use up an account's parallel requests
- * for minutes. These waits double from 2 seconds to a minute, about 4 minutes
+ * for minutes. These waits double from 2 seconds to a minute, about 6 minutes
  * in total, before the fallback model gets its turn.
  */
-const PI_RETRY_SETTINGS = { enabled: true, maxRetries: 8, baseDelayMs: 2000, maxAgentDelayMs: 60_000 } as const
+const PI_RETRY_SETTINGS = { enabled: true, maxRetries: 10, baseDelayMs: 2000, maxAgentDelayMs: 60_000 } as const
 
 /**
  * Adds the retry policy to the settings AML wrote for one pi process. AML has
@@ -26,20 +26,15 @@ export function writeRetrySettings(agentDirectory: string): void {
 const RETRIES_ENDED = "Retry finished, resuming."
 
 /**
- * Fails when an Agent had to retry and pi never recorded a finished answer.
+ * Fails when an Agent had to retry and pi never recorded its answer as finished.
  *
  * pi-acp reports a provider that never came back as a normal end of turn, and
  * prints the same words after a retry that worked and one that didn't. So the
  * text alone can't tell a complete answer from half of one, or from none.
- * `finishedAnswers` are the ones pi's own session logs say were completed.
+ * `finished` asks pi's own log for the session whose prompt carries `runId`.
  */
-export function assertProviderAnswered(text: string, finishedAnswers: () => readonly string[]): void {
-  if (!text.includes(RETRIES_ENDED)) {
-    return
-  }
-  const trimmed = text.trimEnd()
-  const answer = trimmed.endsWith(RETRIES_ENDED) ? trimmed.slice(0, -RETRIES_ENDED.length).trimEnd() : trimmed
-  if (!finishedAnswers().some(finished => answer.endsWith(finished))) {
+export function assertProviderAnswered(text: string, runId: string, finished: (runId: string) => boolean): void {
+  if (text.includes(RETRIES_ENDED) && !finished(runId)) {
     throw new Error("the model provider failed and its retries ran out")
   }
 }

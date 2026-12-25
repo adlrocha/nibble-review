@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto"
+
 import { Agent, Block, evaluate, Include, Tool, type AML } from "@aml-jsx/sdk"
 
 import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
@@ -16,9 +18,10 @@ export type AuditedReview = {
 
 type AuditAgentProps = AML.PropsWithRequiredChildren<{
   readonly findings: readonly StagedReviewFinding[]
+  readonly runId: string
 }>
 
-const AuditAgent: AML.Component<AuditAgentProps> = ({ children, findings }) => {
+const AuditAgent: AML.Component<AuditAgentProps> = ({ children, findings, runId }) => {
   const review = useReviewContext()
   const tools = createReviewAuditTools(review.queue, findings, review.snapshot)
 
@@ -54,6 +57,7 @@ const AuditAgent: AML.Component<AuditAgentProps> = ({ children, findings }) => {
         or non-material findings first. Do not discard distinct material feedback merely to reach this preference, and
         never treat the number as a target.
       </Block>
+      <Block>Log reference, not part of the task: {runId}</Block>
     </Agent>
   )
 }
@@ -75,7 +79,12 @@ export const ReviewAudit: AML.Component<ReviewAuditProps> = async ({ children })
     )
   }
 
-  const assessment = await evaluate(<AuditAgent findings={findings}>{laneHandoff}</AuditAgent>)
-  assertProviderAnswered(assessment, review.finishedAnswers)
+  const runId = randomUUID()
+  const assessment = await evaluate(
+    <AuditAgent findings={findings} runId={runId}>
+      {laneHandoff}
+    </AuditAgent>
+  )
+  assertProviderAnswered(assessment, runId, review.agentFinished)
   return assessment
 }

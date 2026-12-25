@@ -68,8 +68,8 @@ export type ReviewContextValue = Readonly<{
   model: string
   /** Tells whoever watches the run why it took the path it did. */
   note: (line: string) => unknown
-  /** Answers pi recorded as finished, to tell a retry that worked from one that did not. */
-  finishedAnswers: () => readonly string[]
+  /** Asks pi's log whether the Agent whose prompt carries this id finished its answer. */
+  agentFinished: (runId: string) => boolean
   /** Finished lanes kept for this head and base, or null when checkpoints are off. */
   checkpoints: Readonly<{ store: LaneCheckpoints; scope: LaneCheckpointScope }> | null
 }>
@@ -84,7 +84,7 @@ export type ReviewContextEnvironment = Readonly<{
   reviewEmojis: boolean
   checkpoints: LaneCheckpoints | null
   note: (line: string) => unknown
-  finishedAnswers: () => readonly string[]
+  agentFinished: (runId: string) => boolean
 }>
 
 export type ReviewContextEnvironmentOptions = {
@@ -96,7 +96,7 @@ export type ReviewContextEnvironmentOptions = {
   /** Where finished lanes are kept between attempts; omitted turns checkpoints off. */
   checkpoints?: LaneCheckpoints | null
   progress?: ((line: string) => unknown) | undefined
-  finishedAnswers: () => readonly string[]
+  agentFinished: (runId: string) => boolean
 }
 
 /**
@@ -122,7 +122,7 @@ export function createReviewContextEnvironment(options: ReviewContextEnvironment
     reviewEmojis: options.reviewEmojis,
     checkpoints: options.checkpoints ?? null,
     note: options.progress ?? (() => undefined),
-    finishedAnswers: options.finishedAnswers
+    agentFinished: options.agentFinished
   }
 }
 
@@ -138,7 +138,7 @@ type ReviewContextProviderProps = AML.PropsWithRequiredChildren<{
 }>
 
 export const ReviewContextProvider: AML.Component<ReviewContextProviderProps> = async ({ environment, children }) => {
-  const { github, actions, outcome, model, reviewEmojis, checkpoints, note, finishedAnswers } = environment
+  const { github, actions, outcome, model, reviewEmojis, checkpoints, note, agentFinished } = environment
   const snapshot = await github.snapshot()
 
   // Reject a stale checkout before constructing any Agent-facing review state.
@@ -170,7 +170,7 @@ export const ReviewContextProvider: AML.Component<ReviewContextProviderProps> = 
     outcome,
     model,
     note,
-    finishedAnswers,
+    agentFinished,
     checkpoints: checkpointsFor(checkpoints, snapshot)
   }
 

@@ -86,10 +86,10 @@ export function readPiUsage(directory: string): PiUsageTotals {
   )
 }
 
-/** The text of a session's last answer when pi recorded it as finished, or null. */
-function finishedAnswer(file: string): string | null {
-  let answer: string | null = null
-  for (const line of readFileSync(file, "utf8").split("\n")) {
+/** Whether a session's last answer is one pi recorded as complete, with text in it. */
+function endedWithAnswer(session: string): boolean {
+  let answered = false
+  for (const line of session.split("\n")) {
     let entry: { type?: unknown; message?: { role?: unknown; stopReason?: unknown; content?: unknown } } | null
     try {
       entry = JSON.parse(line)
@@ -100,19 +100,20 @@ function finishedAnswer(file: string): string | null {
       continue
     }
     const { stopReason, content } = entry.message
-    const text = Array.isArray(content)
-      ? content.map(block => (block?.type === "text" && typeof block.text === "string" ? block.text : "")).join("")
-      : ""
-    answer = stopReason === "stop" && text.trim() ? text.trimEnd() : null
+    answered =
+      stopReason === "stop" &&
+      Array.isArray(content) &&
+      content.some(block => block?.type === "text" && typeof block.text === "string" && block.text.trim())
   }
-  return answer
+  return answered
 }
 
-/** Reads the last answer of every pi session under `directory` that ended with a finished one. */
-export function readFinishedAnswers(directory: string): string[] {
-  return sessionFiles(directory)
-    .map(finishedAnswer)
-    .filter(answer => answer !== null)
+/** Whether the one Agent whose prompt carries `runId` finished its last answer. */
+export function agentFinished(directory: string, runId: string): boolean {
+  const sessions = sessionFiles(directory)
+    .map(file => readFileSync(file, "utf8"))
+    .filter(session => session.includes(runId))
+  return sessions.length > 0 && sessions.every(endedWithAnswer)
 }
 
 /** Fills review usage from pi's session totals when any assistant message was recorded. */

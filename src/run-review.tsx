@@ -8,7 +8,7 @@ import { AmlRuntime, localWorkspace, ParallelError } from "@aml-jsx/sdk"
 import { createReviewContextEnvironment, ReviewContextProvider } from "./components/context/review-context.js"
 import { LaneCheckpoints } from "./lib/lane-checkpoints.js"
 import { quarantineProjectPiConfig } from "./lib/project-pi-config.js"
-import { readFinishedAnswers, readPiUsage, withPiUsage } from "./lib/pi-usage.js"
+import { agentFinished, readPiUsage, withPiUsage } from "./lib/pi-usage.js"
 import { createReviewProvider } from "./lib/review-provider.js"
 import type { PublishedReview, ReviewAttempt, ReviewRequest, ReviewRunResult } from "./types/review.js"
 import { REVIEW_LANE_NAMES } from "./lib/review-queue.js"
@@ -80,7 +80,7 @@ export async function runReview(
     model: options.model,
     reviewEmojis: options.reviewEmojis !== false,
     progress: options.progress,
-    finishedAnswers: () => readFinishedAnswers(sessionDirectory),
+    agentFinished: runId => agentFinished(sessionDirectory, runId),
     checkpoints:
       options.laneCheckpointDirectory && options.laneCheckpointSecret
         ? new LaneCheckpoints(options.laneCheckpointDirectory, options.laneCheckpointSecret, options.progress)
