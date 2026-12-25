@@ -186,6 +186,7 @@ test("code merged from the base branch is left out, but the author's own edits i
   commit(workspace, "from-main.ts", "export const line = 1\n".repeat(5000))
   commit(workspace, "example.ts", "const a = 1\nconst fromMain = 9\n")
   git(workspace, "switch", "feature")
+  commit(workspace, "before-merge.ts", "export const beforeMerge = true\n")
   assert.throws(() => git(workspace, "merge", "main"))
   fs.writeFileSync(path.join(workspace, "slipped-in.ts"), "export const slipped = true\n")
   git(workspace, "add", "slipped-in.ts")
@@ -198,6 +199,7 @@ test("code merged from the base branch is left out, but the author's own edits i
   const comparison = prompts[0].split("<comparison>")[1]
   assert.match(comparison, /base branch was merged in between/u)
   assert.doesNotMatch(comparison, /from-main\.ts/u)
+  assert.match(comparison, /^\+export const beforeMerge = true$/mu)
   assert.match(comparison, /^\+export const slipped = true$/mu)
   assert.match(comparison, /^\+const c = 7$/mu)
 })

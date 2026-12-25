@@ -140,8 +140,13 @@ class ReviewDeltaBuilder {
 
   /** Compares with the reviewed commit while it remains in history, leaving out what a base merge brought in. */
   #ancestor(base: string | null, lastReviewedCommit: string, currentHead: string): ReviewDelta {
-    const updated = this.#withBaseUpdate(base, lastReviewedCommit, currentHead)
+    const bases = this.#mergeBases(base, lastReviewedCommit, currentHead)
+    const baseMerged = bases !== null && bases.old !== bases.current
+    const updated = baseMerged ? this.#withBaseUpdate(lastReviewedCommit, bases.current) : null
     const from = updated ?? lastReviewedCommit
+    const baseNote = updated
+      ? " The base branch was merged in between; its own changes are left out, and conflicts it caused show as removed conflict markers."
+      : " The base branch was merged in between, and its changes are included because git could not separate them (that needs git 2.38 or newer)."
     const raw = this.#text(["diff", "--find-renames", from, currentHead])
     if (raw === null) {
       return this.#result(
@@ -154,9 +159,7 @@ class ReviewDeltaBuilder {
     const diff = ReviewDiff.from(raw)
     return {
       mode: "ancestor_diff",
-      summary: updated
-        ? `Delta from last reviewed commit ${lastReviewedCommit} to current head ${currentHead}. The base branch was merged in between; its own changes are left out, and conflicts it caused show as removed conflict markers.`
-        : `Delta from last reviewed commit ${lastReviewedCommit} to current head ${currentHead}.`,
+      summary: `Delta from last reviewed commit ${lastReviewedCommit} to current head ${currentHead}.${baseMerged ? baseNote : ""}`,
       lastReviewedCommit,
       currentHead,
       changedFiles: this.#changedFiles(from, currentHead),
@@ -167,18 +170,23 @@ class ReviewDeltaBuilder {
     }
   }
 
-  /**
-   * The tree the reviewed commit would have after merging the same base commit
-   * the current head contains, or null when no base update came in or git can't
-   * tell. Anything the author changed in the merge still differs from this tree.
-   */
-  #withBaseUpdate(base: string | null, lastReviewedCommit: string, currentHead: string): string | null {
+  /** The base commits the reviewed and the current head contain, or null when git can't find either. */
+  #mergeBases(
+    base: string | null,
+    lastReviewedCommit: string,
+    currentHead: string
+  ): { old: string; current: string } | null {
     const verifiedBase = this.#commit(base)
-    const oldBase = verifiedBase ? this.#text(["merge-base", lastReviewedCommit, verifiedBase]) : null
-    const currentBase = verifiedBase ? this.#text(["merge-base", currentHead, verifiedBase]) : null
-    if (!oldBase || !currentBase || oldBase === currentBase) {
-      return null
-    }
+    const old = verifiedBase ? this.#text(["merge-base", lastReviewedCommit, verifiedBase]) : null
+    const current = verifiedBase ? this.#text(["merge-base", currentHead, verifiedBase]) : null
+    return old && current ? { old, current } : null
+  }
+
+  /**
+   * The tree the reviewed commit would have after merging `currentBase`, or null
+   * when git can't build it. Anything the author changed since still differs from it.
+   */
+  #withBaseUpdate(lastReviewedCommit: string, currentBase: string): string | null {
     const merged = this.#run(["merge-tree", "--write-tree", "--no-messages", lastReviewedCommit, currentBase])
     // Exit code 1 is a merge with conflicts, whose tree holds the conflict markers.
     return merged.status === 0 || merged.status === 1 ? merged.stdout.split("\n")[0] || null : null
@@ -186,10 +194,8 @@ class ReviewDeltaBuilder {
 
   /** Compares patch ranges after a force-push or rebase changed commit ancestry. */
   #rebase(base: string | null, lastReviewedCommit: string, currentHead: string): ReviewDelta {
-    const verifiedBase = this.#commit(base)
-    const oldBase = verifiedBase ? this.#text(["merge-base", lastReviewedCommit, verifiedBase]) : null
-    const currentBase = verifiedBase ? this.#text(["merge-base", currentHead, verifiedBase]) : null
-    if (!oldBase || !currentBase) {
+    const bases = this.#mergeBases(base, lastReviewedCommit, currentHead)
+    if (!bases) {
       return this.#result(
         "unavailable",
         "Could not reconstruct patch ranges after the pull request history changed.",
@@ -198,6 +204,7 @@ class ReviewDeltaBuilder {
       )
     }
 
+    const { old: oldBase, current: currentBase } = bases
     const oldRange = `${oldBase}..${lastReviewedCommit}`
     const currentRange = `${currentBase}..${currentHead}`
     const oldPatch = this.#text(["diff", "--find-renames", oldRange])
