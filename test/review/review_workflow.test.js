@@ -1838,7 +1838,7 @@ test("a lane whose provider never came back fails the review instead of passing 
     runReview(reviewOptions(t, github.client, { laneCheckpointDirectory, laneCheckpointSecret }), () => provider),
     error => {
       assert.equal(error.name, "ReviewUnavailableError")
-      assert.match(error.message, /intent-contract: the model provider failed and its retries ran out/u)
+      assert.match(error.message, /intent-contract: .*the model provider failed and its retries ran out/u)
       return true
     }
   )

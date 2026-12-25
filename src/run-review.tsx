@@ -9,6 +9,7 @@ import { createReviewContextEnvironment, ReviewContextProvider } from "./compone
 import { LaneCheckpoints } from "./lib/lane-checkpoints.js"
 import { quarantineProjectPiConfig } from "./lib/project-pi-config.js"
 import { agentFinished, readPiUsage, withPiUsage } from "./lib/pi-usage.js"
+import { rejectUnfinishedAnswers } from "./lib/provider-retries.js"
 import { createReviewProvider } from "./lib/review-provider.js"
 import type { PublishedReview, ReviewAttempt, ReviewRequest, ReviewRunResult } from "./types/review.js"
 import { REVIEW_LANE_NAMES } from "./lib/review-queue.js"
@@ -70,7 +71,6 @@ export async function runReview(
   const started = Date.now()
   const signal = options.signal || new AbortController().signal
   const telemetry = new ReviewTelemetryCollector({ ...(options.progress ? { progress: options.progress } : {}) })
-  const sessionDirectory = mkdtempSync(join(tmpdir(), "nibble-review-pi-sessions-"))
   // Context construction owns request-scoped GitHub and publication services;
   // the runner retains one environment only to collect their terminal outputs.
   const environment = createReviewContextEnvironment({
@@ -80,7 +80,6 @@ export async function runReview(
     model: options.model,
     reviewEmojis: options.reviewEmojis !== false,
     progress: options.progress,
-    agentFinished: runId => agentFinished(sessionDirectory, runId),
     checkpoints:
       options.laneCheckpointDirectory && options.laneCheckpointSecret
         ? new LaneCheckpoints(options.laneCheckpointDirectory, options.laneCheckpointSecret, options.progress)
@@ -90,6 +89,7 @@ export async function runReview(
   const startedAt = new Date().toISOString()
   let selected: { review: PublishedReview; publicationError: string | null } | null = null
   const restoreProjectPiConfig = quarantineProjectPiConfig(options.request.workspace)
+  const sessionDirectory = mkdtempSync(join(tmpdir(), "nibble-review-pi-sessions-"))
   try {
     const provider = createProvider({
       model: options.model,
@@ -98,7 +98,7 @@ export async function runReview(
       ...(options.thinkingLevel ? { thinkingLevel: options.thinkingLevel } : {})
     })
     const runtime = new AmlRuntime({
-      agentProvider: provider,
+      agentProvider: rejectUnfinishedAnswers(provider, reference => agentFinished(sessionDirectory, reference)),
       // Application-owned Include sources resolve beside the compiled reviewer while the provider
       // remains pinned to the repository under review.
       cwd: fileURLToPath(new URL(".", import.meta.url)),

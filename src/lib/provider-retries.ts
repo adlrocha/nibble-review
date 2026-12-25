@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+
+import type { AgentProvider } from "@aml-jsx/sdk"
 
 /**
  * How long an Agent waits out a busy provider. pi gives up after 14 seconds by
@@ -26,15 +29,32 @@ export function writeRetrySettings(agentDirectory: string): void {
 const RETRIES_ENDED = "Retry finished, resuming."
 
 /**
- * Fails when an Agent had to retry and pi never recorded its answer as finished.
+ * Wraps a provider so an Agent that had to retry fails unless pi recorded its
+ * answer as finished.
  *
  * pi-acp reports a provider that never came back as a normal end of turn, and
  * prints the same words after a retry that worked and one that didn't. So the
  * text alone can't tell a complete answer from half of one, or from none.
- * `finished` asks pi's own log for the session whose prompt carries `runId`.
+ * `finished` asks pi's own log, where a random reference added to the prompt
+ * identifies the Agent. A structured answer that fits its schema is complete.
  */
-export function assertProviderAnswered(text: string, runId: string, finished: (runId: string) => boolean): void {
-  if (text.includes(RETRIES_ENDED) && !finished(runId)) {
-    throw new Error("the model provider failed and its retries ran out")
+export function rejectUnfinishedAnswers(
+  provider: AgentProvider,
+  finished: (reference: string) => boolean
+): AgentProvider {
+  const supportsSandbox = provider.supportsSandbox?.bind(provider)
+  return {
+    name: provider.name,
+    ...(provider.skillDiscovery ? { skillDiscovery: provider.skillDiscovery } : {}),
+    ...(supportsSandbox ? { supportsSandbox } : {}),
+    async run(request, context) {
+      const reference = randomUUID()
+      const prompt = `${request.prompt}\n\nLog reference, not part of the task: ${reference}`
+      const response = await provider.run({ ...request, prompt }, context)
+      if (response.structured === undefined && response.text.includes(RETRIES_ENDED) && !finished(reference)) {
+        throw new Error("the model provider failed and its retries ran out")
+      }
+      return response
+    }
   }
 }

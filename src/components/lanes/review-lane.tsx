@@ -1,12 +1,9 @@
-import { randomUUID } from "node:crypto"
-
 import { Agent, Block, evaluate, Include, Tool, type AML } from "@aml-jsx/sdk"
 
 import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
 import { REVIEW_CONTEXT_PATHS } from "../context/files.js"
 import { ReviewContextPrompt } from "../context/prompt.js"
 import { useReviewContext } from "../context/review-context.js"
-import { assertProviderAnswered } from "../../lib/provider-retries.js"
 import type { ReviewLaneName } from "../../lib/review-queue.js"
 import { createGitHubReadTools } from "../../tools/github-read.js"
 import { createLaneReviewTools } from "../../tools/review.js"
@@ -23,7 +20,7 @@ export type ReviewLaneProps = AML.PropsWithRequiredChildren<{
  * later timeout elsewhere does not discard it.
  */
 export const ReviewLane: AML.Component<ReviewLaneProps> = async ({ lane, children }) => {
-  const { github, queue, checkpoints, agentFinished } = useReviewContext()
+  const { github, queue, checkpoints } = useReviewContext()
   const restored = checkpoints?.store.load(lane, checkpoints.scope)
   if (checkpoints && restored) {
     for (const finding of restored.findings) {
@@ -43,7 +40,6 @@ export const ReviewLane: AML.Component<ReviewLaneProps> = async ({ lane, childre
   // Tool adapters are a consumer concern, not request state. Each lane derives
   // the model-facing GitHub surface from the shared cached session it receives.
   const githubTools = createGitHubReadTools(github)
-  const runId = randomUUID()
   const assessment = await evaluate(
     <Agent name={lane} permissions={{ filesystem: "read-only", network: false, shell: false }}>
       <Block tag="review-policy">
@@ -72,11 +68,9 @@ export const ReviewLane: AML.Component<ReviewLaneProps> = async ({ lane, childre
         <Block>## Your lane is `{lane}`</Block>
       </Block>
       {children}
-      <Block>Log reference, not part of the task: {runId}</Block>
     </Agent>
   )
 
-  assertProviderAnswered(assessment, runId, agentFinished)
   const summary = queue.complete(lane, assessment)
   checkpoints?.store.save(lane, checkpoints.scope, {
     summary,
