@@ -1559,6 +1559,41 @@ test("full reviews preserve a direct trigger answer before the review summary", 
   assert.match(synthesis.request.prompt, /please review this and tell me whether stale responses stay blocked/u)
 })
 
+test("a stand-in answer to a question fails the review instead of being published", async t => {
+  const github = fakeGitHub()
+  const options = reviewOptions(t, github.client)
+  const eventFile = path.join(options.request.workspace, "event.json")
+  fs.writeFileSync(
+    eventFile,
+    JSON.stringify({
+      action: "created",
+      comment: {
+        id: 77,
+        body: "@nibble-review please review this and tell me whether stale responses stay blocked",
+        user: { login: "author" }
+      },
+      sender: { login: "author" }
+    })
+  )
+  options.request = { ...options.request, eventName: "issue_comment", eventPath: eventFile }
+  const provider = reviewProvider({
+    gate: { decision: "review", reason: "The direct question accompanies a requested full review." },
+    laneInputs: {},
+    synthesis: {
+      direct_answer: "placeholder",
+      summary: "The focused change preserves the stale-response guard and is ready.",
+      since_last_review: null,
+      recommendation: null
+    }
+  })
+
+  await assert.rejects(
+    runReview(options, () => provider),
+    /stand-in word/u
+  )
+  assert.deepEqual(github.writes, [])
+})
+
 test("thread-only reply requests cannot leak into the top-level review body", async t => {
   const github = fakeGitHub({
     reviewComments: [
@@ -1850,6 +1885,56 @@ test("a lane that recovered after retries still counts", async t => {
   const provider = reviewProvider({ laneSummaries: { "intent-contract": `${retries}Checked the contract.` } })
   const result = await runReview(reviewOptions(t, fakeGitHub().client), () => provider)
   assert.equal(result.status, "reviewed")
+})
+
+test("a review whose summary is a stand-in word fails instead of being published", async t => {
+  const github = fakeGitHub()
+  const synthesis = { direct_answer: null, summary: "placeholder", recommendation: "placeholder" }
+  await assert.rejects(
+    runReview(reviewOptions(t, github.client), () => reviewProvider({ synthesis })),
+    /review-synthesis.*invalid structured output/u
+  )
+  assert.deepEqual(github.writes, [])
+})
+
+test("a stand-in recommendation is left out of the review", async t => {
+  const github = fakeGitHub()
+  const synthesis = { direct_answer: null, summary: "Adds a retry to the export.", recommendation: "placeholder" }
+  const result = await runReview(reviewOptions(t, github.client), () => reviewProvider({ synthesis }))
+  assert.match(result.body, /Adds a retry to the export\./u)
+  assert.doesNotMatch(result.body, /placeholder|## Recommendations/u)
+})
+
+test("a stand-in comparison falls back to the full summary", async t => {
+  const history = reviewHistoryFixture(t)
+  const github = fakeGitHub({
+    pullRequest: { baseRefOid: history.base, headRefOid: history.head },
+    reviews: [
+      {
+        id: 88,
+        user: { login: "nibble-review[bot]" },
+        body: "Previous review body.",
+        state: "COMMENTED",
+        submitted_at: "2026-08-29T11:00:00Z",
+        commit_id: history.reviewed
+      }
+    ]
+  })
+  const synthesis = {
+    direct_answer: null,
+    summary: "Adds a retry to the export.",
+    since_last_review: "placeholder",
+    recommendation: null
+  }
+  const result = await runReview(
+    reviewOptions(t, github.client, {
+      workspace: history.workspace,
+      request: { workspaceHeadSha: history.head }
+    }),
+    () => reviewProvider({ synthesis })
+  )
+  assert.match(result.body, /## Review Summary\n\nAdds a retry to the export\./u)
+  assert.doesNotMatch(result.body, /placeholder|## Since last review/u)
 })
 
 test("an audit whose provider never came back fails instead of publishing unaudited findings", async t => {

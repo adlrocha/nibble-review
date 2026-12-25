@@ -13,6 +13,14 @@ import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
 import { ReviewContextPrompt } from "../context/prompt.js"
 import { useReviewContext } from "../context/review-context.js"
 
+/** Words a model leaves in a field it never filled in. */
+const STAND_IN = /^\W*(?:placeholder|todo|tbd|n\/a|summary|text|string)\W*$/iu
+
+/** An optional field with only a stand-in word counts as left out. */
+function dropStandIn(value: string | null): string | null {
+  return value !== null && STAND_IN.test(value) ? null : value
+}
+
 const SummarySchema = z
   .string()
   .trim()
@@ -41,7 +49,7 @@ const WhereToLookSchema = z
 const SynthesisSchema = z
   .object({
     direct_answer: z.string().trim().min(1).max(2_000).nullable(),
-    summary: SummarySchema,
+    summary: SummarySchema.refine(value => !STAND_IN.test(value), "summary must describe this review"),
     since_last_review: SinceLastReviewSchema,
     recommendation: RecommendationSchema.nullable(),
     where_to_look: WhereToLookSchema
@@ -161,13 +169,17 @@ export const ReviewSynthesis: AML.Component<ReviewSynthesisProps> = async ({ chi
   // Thread replies are published beside their original comment. Even if a
   // provider ignores the prompt, they must never leak into the top-level body.
   const directAnswer = topLevelActionItems.length > 0 ? synthesis.direct_answer : null
+  if (directAnswer && STAND_IN.test(directAnswer)) {
+    // Leaving it out would skip someone's question without telling them.
+    throw new Error("synthesis answered a question with a stand-in word")
+  }
   // An LGTM has no required work regardless of prose a provider returns
   // against the structured contract.
-  const recommendation = finalVerdict === "✅ LGTM" ? null : synthesis.recommendation
+  const recommendation = finalVerdict === "✅ LGTM" ? null : dropStandIn(synthesis.recommendation)
   // Synthesis owns semantic continuity. The complete summary remains a safe
   // fallback, while known missing comparison anchors fail closed even if the
   // provider returns relative prose against the contract.
-  const sinceLastReview = canUseSinceLastReview ? synthesis.since_last_review : null
+  const sinceLastReview = canUseSinceLastReview ? dropStandIn(synthesis.since_last_review) : null
   const summary = sinceLastReview || synthesis.summary
   const summaryHeading = sinceLastReview ? "Since last review" : "Review Summary"
   const whereToLook = review.github.request.land ? synthesis.where_to_look : null
