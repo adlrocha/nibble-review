@@ -1852,6 +1852,16 @@ test("a lane that recovered after retries still counts", async t => {
   assert.equal(result.status, "reviewed")
 })
 
+test("a review whose summary is a stand-in word fails instead of being published", async t => {
+  const github = fakeGitHub()
+  const synthesis = { direct_answer: null, summary: "placeholder", recommendation: "placeholder" }
+  await assert.rejects(
+    runReview(reviewOptions(t, github.client), () => reviewProvider({ synthesis })),
+    /review-synthesis.*invalid structured output/u
+  )
+  assert.deepEqual(github.writes, [])
+})
+
 test("an audit whose provider never came back fails instead of publishing unaudited findings", async t => {
   const github = fakeGitHub()
   await assert.rejects(

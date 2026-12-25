@@ -12,17 +12,24 @@ import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
 import { ReviewContextPrompt } from "../context/prompt.js"
 import { useReviewContext } from "../context/review-context.js"
 
+/** One or two words, such as "placeholder", tell the author nothing. */
+function isSentence(value: string): boolean {
+  return value.split(/\s+/u).length >= 3
+}
+
 const SummarySchema = z
   .string()
   .trim()
   .min(1)
   .max(600)
+  .refine(isSentence, "summary must be a sentence about this review")
   .refine(value => value.split(/\s+/u).length <= 80, "summary must contain at most 80 words")
 const RecommendationSchema = z
   .string()
   .trim()
   .min(1)
   .max(400)
+  .refine(isSentence, "recommendation must be a sentence about this review")
   .refine(value => value.split(/\s+/u).length <= 50, "recommendation must contain at most 50 words")
 const SinceLastReviewSchema = SummarySchema.nullable()
   .default(null)
