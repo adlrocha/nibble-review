@@ -86,6 +86,35 @@ export function readPiUsage(directory: string): PiUsageTotals {
   )
 }
 
+/** The text of a session's last answer when pi recorded it as finished, or null. */
+function finishedAnswer(file: string): string | null {
+  let answer: string | null = null
+  for (const line of readFileSync(file, "utf8").split("\n")) {
+    let entry: { type?: unknown; message?: { role?: unknown; stopReason?: unknown; content?: unknown } } | null
+    try {
+      entry = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (entry?.type !== "message" || entry.message?.role !== "assistant") {
+      continue
+    }
+    const { stopReason, content } = entry.message
+    const text = Array.isArray(content)
+      ? content.map(block => (block?.type === "text" && typeof block.text === "string" ? block.text : "")).join("")
+      : ""
+    answer = stopReason === "stop" && text.trim() ? text.trimEnd() : null
+  }
+  return answer
+}
+
+/** Reads the last answer of every pi session under `directory` that ended with a finished one. */
+export function readFinishedAnswers(directory: string): string[] {
+  return sessionFiles(directory)
+    .map(finishedAnswer)
+    .filter(answer => answer !== null)
+}
+
 /** Fills review usage from pi's session totals when any assistant message was recorded. */
 export function withPiUsage(usage: ReviewUsage, totals: PiUsageTotals): ReviewUsage {
   if (totals.messages === 0) {

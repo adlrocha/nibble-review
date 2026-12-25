@@ -8,7 +8,7 @@ import { AmlRuntime, localWorkspace, ParallelError } from "@aml-jsx/sdk"
 import { createReviewContextEnvironment, ReviewContextProvider } from "./components/context/review-context.js"
 import { LaneCheckpoints } from "./lib/lane-checkpoints.js"
 import { quarantineProjectPiConfig } from "./lib/project-pi-config.js"
-import { readPiUsage, withPiUsage } from "./lib/pi-usage.js"
+import { readFinishedAnswers, readPiUsage, withPiUsage } from "./lib/pi-usage.js"
 import { createReviewProvider } from "./lib/review-provider.js"
 import type { PublishedReview, ReviewAttempt, ReviewRequest, ReviewRunResult } from "./types/review.js"
 import { REVIEW_LANE_NAMES } from "./lib/review-queue.js"
@@ -70,6 +70,7 @@ export async function runReview(
   const started = Date.now()
   const signal = options.signal || new AbortController().signal
   const telemetry = new ReviewTelemetryCollector({ ...(options.progress ? { progress: options.progress } : {}) })
+  const sessionDirectory = mkdtempSync(join(tmpdir(), "nibble-review-pi-sessions-"))
   // Context construction owns request-scoped GitHub and publication services;
   // the runner retains one environment only to collect their terminal outputs.
   const environment = createReviewContextEnvironment({
@@ -79,6 +80,7 @@ export async function runReview(
     model: options.model,
     reviewEmojis: options.reviewEmojis !== false,
     progress: options.progress,
+    finishedAnswers: () => readFinishedAnswers(sessionDirectory),
     checkpoints:
       options.laneCheckpointDirectory && options.laneCheckpointSecret
         ? new LaneCheckpoints(options.laneCheckpointDirectory, options.laneCheckpointSecret, options.progress)
@@ -88,7 +90,6 @@ export async function runReview(
   const startedAt = new Date().toISOString()
   let selected: { review: PublishedReview; publicationError: string | null } | null = null
   const restoreProjectPiConfig = quarantineProjectPiConfig(options.request.workspace)
-  const sessionDirectory = mkdtempSync(join(tmpdir(), "nibble-review-pi-sessions-"))
   try {
     const provider = createProvider({
       model: options.model,

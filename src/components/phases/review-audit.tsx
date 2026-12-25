@@ -76,6 +76,6 @@ export const ReviewAudit: AML.Component<ReviewAuditProps> = async ({ children })
   }
 
   const assessment = await evaluate(<AuditAgent findings={findings}>{laneHandoff}</AuditAgent>)
-  assertProviderAnswered(assessment)
+  assertProviderAnswered(assessment, review.finishedAnswers)
   return assessment
 }

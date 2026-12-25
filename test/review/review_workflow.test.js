@@ -1846,25 +1846,40 @@ test("a lane whose provider never came back fails the review instead of passing 
   assert.throws(() => readCheckpoint(laneCheckpointDirectory, "intent-contract"))
 })
 
+/** Runs a review whose intent lane had to retry, with what pi's session log says about its last answer. */
+async function reviewAfterRetries(t, { streamed, logged, stopReason }) {
+  return runReview(reviewOptions(t, fakeGitHub().client), ({ sessionDirectory }) => {
+    const messages = [
+      { role: "assistant", stopReason: "error", content: [], errorMessage: "429" },
+      { role: "assistant", stopReason, content: [{ type: "text", text: logged }] }
+    ]
+    fs.writeFileSync(
+      path.join(sessionDirectory, "lane.jsonl"),
+      messages.map(message => `${JSON.stringify({ type: "message", message })}\n`).join("")
+    )
+    return reviewProvider({ laneSummaries: { "intent-contract": streamed } })
+  })
+}
+
 test("a lane that recovered after retries still counts, even when its last answer needed one", async t => {
-  const waiting = "Retrying (attempt 1/8, waiting 2s)...Retrying (attempt 2/8, waiting 4s)..."
-  for (const summary of [
-    `${retries}Checked the contract.`,
-    `${waiting}Checked the contract.Retry finished, resuming.`
-  ]) {
-    const provider = reviewProvider({ laneSummaries: { "intent-contract": summary } })
-    const result = await runReview(reviewOptions(t, fakeGitHub().client), () => provider)
+  const waiting = "Read the diff.Retrying (attempt 8/8, waiting 60s)..."
+  for (const streamed of [`${retries}Checked it.`, `${waiting}Checked it.Retry finished, resuming.`]) {
+    const result = await reviewAfterRetries(t, { streamed, logged: "Checked it.", stopReason: "stop" })
     assert.equal(result.status, "reviewed")
   }
 })
 
-test("an answer that broke off on the last retry fails the review", async t => {
-  const summary = "Read the diff.Retrying (attempt 8/8, waiting 60s)...Now checkingRetry finished, resuming."
-  const provider = reviewProvider({ laneSummaries: { "intent-contract": summary } })
-  await assert.rejects(
-    runReview(reviewOptions(t, fakeGitHub().client), () => provider),
-    /its retries ran out/u
-  )
+test("half an answer never counts as a review, however few retries it took", async t => {
+  const waiting = "Retrying (attempt 1/8, waiting 2s)..."
+  for (const streamed of [
+    `${waiting}Now checkingRetry finished, resuming.`,
+    `${waiting}Read it.Retry finished, resuming.Now checking`
+  ]) {
+    await assert.rejects(
+      reviewAfterRetries(t, { streamed, logged: "Now checking", stopReason: "error" }),
+      /its retries ran out/u
+    )
+  }
 })
 
 test("an audit whose provider never came back fails instead of publishing unaudited findings", async t => {

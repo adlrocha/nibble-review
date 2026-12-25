@@ -21,7 +21,7 @@ export type ReviewLaneProps = AML.PropsWithRequiredChildren<{
  * later timeout elsewhere does not discard it.
  */
 export const ReviewLane: AML.Component<ReviewLaneProps> = async ({ lane, children }) => {
-  const { github, queue, checkpoints } = useReviewContext()
+  const { github, queue, checkpoints, finishedAnswers } = useReviewContext()
   const restored = checkpoints?.store.load(lane, checkpoints.scope)
   if (checkpoints && restored) {
     for (const finding of restored.findings) {
@@ -72,7 +72,7 @@ export const ReviewLane: AML.Component<ReviewLaneProps> = async ({ lane, childre
     </Agent>
   )
 
-  assertProviderAnswered(assessment)
+  assertProviderAnswered(assessment, finishedAnswers)
   const summary = queue.complete(lane, assessment)
   checkpoints?.store.save(lane, checkpoints.scope, {
     summary,

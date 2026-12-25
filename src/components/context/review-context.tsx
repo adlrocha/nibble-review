@@ -68,6 +68,8 @@ export type ReviewContextValue = Readonly<{
   model: string
   /** Tells whoever watches the run why it took the path it did. */
   note: (line: string) => unknown
+  /** Answers pi recorded as finished, to tell a retry that worked from one that did not. */
+  finishedAnswers: () => readonly string[]
   /** Finished lanes kept for this head and base, or null when checkpoints are off. */
   checkpoints: Readonly<{ store: LaneCheckpoints; scope: LaneCheckpointScope }> | null
 }>
@@ -82,6 +84,7 @@ export type ReviewContextEnvironment = Readonly<{
   reviewEmojis: boolean
   checkpoints: LaneCheckpoints | null
   note: (line: string) => unknown
+  finishedAnswers: () => readonly string[]
 }>
 
 export type ReviewContextEnvironmentOptions = {
@@ -93,6 +96,7 @@ export type ReviewContextEnvironmentOptions = {
   /** Where finished lanes are kept between attempts; omitted turns checkpoints off. */
   checkpoints?: LaneCheckpoints | null
   progress?: ((line: string) => unknown) | undefined
+  finishedAnswers: () => readonly string[]
 }
 
 /**
@@ -117,7 +121,8 @@ export function createReviewContextEnvironment(options: ReviewContextEnvironment
     model: options.model,
     reviewEmojis: options.reviewEmojis,
     checkpoints: options.checkpoints ?? null,
-    note: options.progress ?? (() => undefined)
+    note: options.progress ?? (() => undefined),
+    finishedAnswers: options.finishedAnswers
   }
 }
 
@@ -133,7 +138,7 @@ type ReviewContextProviderProps = AML.PropsWithRequiredChildren<{
 }>
 
 export const ReviewContextProvider: AML.Component<ReviewContextProviderProps> = async ({ environment, children }) => {
-  const { github, actions, outcome, model, reviewEmojis, checkpoints, note } = environment
+  const { github, actions, outcome, model, reviewEmojis, checkpoints, note, finishedAnswers } = environment
   const snapshot = await github.snapshot()
 
   // Reject a stale checkout before constructing any Agent-facing review state.
@@ -165,6 +170,7 @@ export const ReviewContextProvider: AML.Component<ReviewContextProviderProps> = 
     outcome,
     model,
     note,
+    finishedAnswers,
     checkpoints: checkpointsFor(checkpoints, snapshot)
   }
 

@@ -24,26 +24,22 @@ export function writeRetrySettings(agentDirectory: string): void {
 
 /** What pi-acp prints when it stops retrying, whether or not a retry worked. */
 const RETRIES_ENDED = "Retry finished, resuming."
-/** What pi-acp prints before each retry. */
-const RETRY = /Retrying \(attempt (\d+)\/(\d+), waiting [\d.]+s\)\.\.\./gu
 
 /**
- * Fails when an Agent's answer ends where its retries did, without an answer in between.
+ * Fails when an Agent had to retry and pi never recorded a finished answer.
  *
- * pi-acp reports a provider that never came back as a normal end of turn, so
- * without this an Agent that did no work looks like one that found nothing.
- * It prints the same words after a retry that worked, but then the answer sits
- * between the last retry and them. Text after the very last allowed retry may
- * be the start of an answer that broke off, so that still counts as a failure.
+ * pi-acp reports a provider that never came back as a normal end of turn, and
+ * prints the same words after a retry that worked and one that didn't. So the
+ * text alone can't tell a complete answer from half of one, or from none.
+ * `finishedAnswers` are the ones pi's own session logs say were completed.
  */
-export function assertProviderAnswered(text: string): void {
-  const ended = text.trimEnd()
-  if (!ended.endsWith(RETRIES_ENDED)) {
+export function assertProviderAnswered(text: string, finishedAnswers: () => readonly string[]): void {
+  if (!text.includes(RETRIES_ENDED)) {
     return
   }
-  const last = [...ended.matchAll(RETRY)].at(-1)
-  const answer = last ? ended.slice(last.index + last[0].length, -RETRIES_ENDED.length).trim() : ""
-  if (!last || !answer || last[1] === last[2]) {
+  const trimmed = text.trimEnd()
+  const answer = trimmed.endsWith(RETRIES_ENDED) ? trimmed.slice(0, -RETRIES_ENDED.length).trimEnd() : trimmed
+  if (!finishedAnswers().some(finished => answer.endsWith(finished))) {
     throw new Error("the model provider failed and its retries ran out")
   }
 }
