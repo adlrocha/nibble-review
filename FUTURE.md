@@ -57,7 +57,7 @@ The engine can stage replies and recognize outstanding thread work, but the exam
 
 ## Provider support
 
-pi is the production provider. Before the upstream switch, Singular kept OpenCode because pi's ACP path had not matched its Tool reliability and latency on their fixed PR set; re-measure that on the eval corpus and track pi-acp releases. pi-acp does not forward token usage over ACP, so the runner reads pi's session log instead; drop that once usage is reported natively. Provider adoption must not add provider details to lane or phase components.
+pi is the production provider. Before the upstream switch, Singular kept OpenCode because pi's ACP path had not matched its Tool reliability and latency on their fixed PR set; re-measure that on the eval corpus and track pi-acp releases. pi-acp does not forward token usage over ACP, so the runner reads pi's session log instead; drop that once usage is reported natively. The runner also reads that log to tell a finished answer from one cut off by a busy provider; keep that until pi-acp reports a failed turn as failed. Provider adoption must not add provider details to lane or phase components.
 
 Two dependency exceptions to drop when upstream allows it:
 

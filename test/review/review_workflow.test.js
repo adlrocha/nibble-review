@@ -1854,10 +1854,12 @@ async function reviewAfterRetries(t, streamed, log) {
       laneSummaries: { "intent-contract": streamed },
       onRequest({ prompt }) {
         const lane = laneName(prompt)
+        // pi keeps every failed attempt in the log, before the last one.
+        const failed = { role: "assistant", stopReason: "error", content: [] }
         const answer = { role: "assistant", stopReason: log(lane), content: [{ type: "text", text: "Checked it." }] }
         fs.writeFileSync(
           path.join(sessionDirectory, `${lane ?? "other"}.jsonl`),
-          [{ role: "user", content: prompt }, answer]
+          [{ role: "user", content: prompt }, failed, answer]
             .map(message => `${JSON.stringify({ type: "message", message })}\n`)
             .join("")
         )

@@ -466,7 +466,7 @@ setTimeout(() => {}, 30_000)
   const { enabled, maxRetries, baseDelayMs, maxAgentDelayMs } = launch.settings.retry
   const waits = Array.from({ length: maxRetries }, (_, retry) => Math.min(baseDelayMs * 2 ** retry, maxAgentDelayMs))
   assert.equal(enabled, true)
-  assert.ok(waits.reduce((total, wait) => total + wait, 0) >= 3 * 60_000)
+  assert.ok(waits.reduce((total, wait) => total + wait, 0) >= 5 * 60_000)
   assert.equal(launch.settings.quietStartup, true, "AML's own settings stay")
 })
 

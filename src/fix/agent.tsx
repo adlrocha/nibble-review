@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 
 import { Agent, AmlRuntime, Block, Include, localWorkspace, type AgentProvider } from "@aml-jsx/sdk"
 
-import { readPiUsage, type PiUsageTotals } from "../lib/pi-usage.js"
+import { readPiUsage, type PiUsageTotals } from "../lib/pi-sessions.js"
 import { quarantineProjectPiConfig } from "../lib/project-pi-config.js"
 import { createReviewProvider, type CreateReviewProviderOptions } from "../lib/review-provider.js"
 import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../prompt-limits.js"
