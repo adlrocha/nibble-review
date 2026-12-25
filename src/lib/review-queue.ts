@@ -18,7 +18,7 @@ export const REVIEW_LANES = {
 export type ReviewLaneName = keyof typeof REVIEW_LANES
 export const REVIEW_LANE_NAMES = Object.keys(REVIEW_LANES) as [ReviewLaneName, ...ReviewLaneName[]]
 
-/** Who can stage findings: a specialist lane, or the one reviewer of a follow-up. */
+/** Who can stage findings: a specialist lane, or one of a follow-up's two reviewers. */
 export type FindingAuthor = ReviewLaneName | "follow-up" | "base-update"
 const FINDING_ID_PREFIX: Record<FindingAuthor, string> = { ...REVIEW_LANES, "follow-up": "NEW", "base-update": "BASE" }
 

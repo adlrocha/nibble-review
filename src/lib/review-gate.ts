@@ -39,6 +39,13 @@ export type ReviewDelta = {
   text: string
 }
 
+/** A comparison without its diff text or its base update, which Agents get separately. */
+export function describeComparison(delta: ReviewDelta): Omit<ReviewDelta, "text" | "baseUpdate"> {
+  const { mode, summary, lastReviewedCommit, currentHead, changedFiles, oldPatchId, currentPatchId, patchIdsMatch } =
+    delta
+  return { mode, summary, lastReviewedCommit, currentHead, changedFiles, oldPatchId, currentPatchId, patchIdsMatch }
+}
+
 /** Latest completed bot review that can anchor a historical comparison. */
 export type PreviousBotReview = {
   id: number | null

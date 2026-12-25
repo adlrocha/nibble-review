@@ -4,7 +4,7 @@ import { z } from "zod"
 import { bringsCode, readBaseUpdate, type BaseUpdateEvidence } from "../../lib/base-update.js"
 import { LAND_VERDICTS } from "../../lib/land.js"
 import { FollowUpAnswerSchema, stillOpen, type FollowUpAnswer, type FollowUpPlan } from "../../lib/follow-up.js"
-import { ReviewDiff } from "../../lib/review-diff.js"
+import { describeComparison } from "../../lib/review-gate.js"
 import { reviewVerdict } from "../../lib/review-queue.js"
 import { REVIEW_CONTEXT_INLINE_LIMIT_BYTES, REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
 import { createLaneReviewTools } from "../../tools/review.js"
@@ -17,7 +17,6 @@ type FollowUpProps = Readonly<{ plan: FollowUpPlan }>
 const FollowUpAgent: AML.Component<FollowUpProps> = ({ plan }) => {
   const { queue } = useReviewContext()
   const tools = createLaneReviewTools(queue, "follow-up")
-  const { text, baseUpdate: _baseUpdate, ...comparison } = plan.delta
   return (
     <Agent
       name="follow-up-review"
@@ -30,8 +29,8 @@ const FollowUpAgent: AML.Component<FollowUpProps> = ({ plan }) => {
         <Include src="./instructions/follow-up.md" maxBytes={REVIEW_POLICY_INCLUDE_LIMIT_BYTES} title={false} />
       </Block>
       <Block tag="earlier-findings">{JSON.stringify(plan.previous, null, 2)}</Block>
-      <Block tag="comparison">{JSON.stringify(comparison, null, 2)}</Block>
-      <Block tag="change-since-last-review">{text}</Block>
+      <Block tag="comparison">{JSON.stringify(describeComparison(plan.delta), null, 2)}</Block>
+      <Block tag="change-since-last-review">{plan.delta.text}</Block>
       <Block>
         The whole change is in {REVIEW_CONTEXT_PATHS.diff}. Open it only for line numbers or a definition you need.
         <ReviewContextPrompt issues />
@@ -83,7 +82,7 @@ async function reviewBaseUpdate({ delta }: FollowUpPlan): Promise<string | null>
   if (!bringsCode(delta.baseUpdate)) {
     return null
   }
-  const evidence = readBaseUpdate(github.request.workspace, delta.baseUpdate, ReviewDiff.from(snapshot.diff.text))
+  const evidence = readBaseUpdate(github.request.workspace, delta.baseUpdate, snapshot.diff)
   const { summary } = await evaluate(
     <>
       <File path={REVIEW_CONTEXT_PATHS.baseUpdate}>{evidence.diff.trimEnd()}</File>
@@ -94,7 +93,7 @@ async function reviewBaseUpdate({ delta }: FollowUpPlan): Promise<string | null>
   return summary
 }
 
-/** The author changed nothing and nothing was open, so there is nothing to ask a model. */
+/** The author changed nothing and nothing was open, so the reviewer of the change has nothing to do. */
 function isUnchanged({ delta, previous }: FollowUpPlan): boolean {
   const authorChangedNothing =
     delta.mode === "same_head" || (delta.mode === "ancestor_diff" && delta.changedFiles.length === 0)
@@ -126,13 +125,18 @@ export const FollowUpReview: AML.Component<FollowUpProps> = async ({ plan }) => 
   } catch (error) {
     publicationError = error instanceof Error ? error.message : String(error)
   }
+  const sections = [
+    `## Since last review\n\n${answer.summary}`,
+    ...(baseSummary ? [`## Base branch update\n\n${baseSummary}`] : []),
+    `## Verdict\n\n${verdict}`
+  ]
   outcome.publish(
     {
       status: "followed-up",
       since: plan.delta.lastReviewedCommit,
       findings,
       verdict: LAND_VERDICTS[verdict],
-      body: `## Since last review\n\n${answer.summary}\n\n${baseSummary ? `## Base branch update\n\n${baseSummary}\n\n` : ""}## Verdict\n\n${verdict}`
+      body: sections.join("\n\n")
     },
     publicationError
   )

@@ -67,7 +67,7 @@ export function readBaseUpdate(workspace: string, update: BaseUpdate, change: Re
   }
   // Unfiltered: a lockfile or binary change can break the change too.
   const diff = result.stdout
-  const changedFiles = new Set(change.files.map(file => file.path))
+  const changedFiles = new Set([...change.files.map(file => file.path), ...change.ignoredFiles])
   const mentioned = mentionedNames(change.text)
   return {
     diff,
