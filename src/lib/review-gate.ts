@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { compactContextText } from "../services/github/context-model.js"
 import type { ReviewSnapshot } from "../types/review.js"
 import { reviewAuthorship } from "./review-authorship.js"
+import { bringsCode, type BaseUpdate } from "./base-update.js"
 import { ReviewDiff } from "./review-diff.js"
 
 export type GateDecision =
@@ -33,6 +34,8 @@ export type ReviewDelta = {
   oldPatchId: string | null
   currentPatchId: string | null
   patchIdsMatch: boolean | null
+  /** What the base branch brought in since the last review; `text` leaves it out where git can. */
+  baseUpdate: BaseUpdate | null
   text: string
 }
 
@@ -166,8 +169,14 @@ class ReviewDeltaBuilder {
       oldPatchId: null,
       currentPatchId: this.#patchId(diff.text),
       patchIdsMatch: null,
+      baseUpdate: bases && baseMerged ? this.#baseUpdate(bases) : null,
       text: diff.text
     }
+  }
+
+  /** Names the base commits that came in, so nothing left out of the delta goes unmentioned. */
+  #baseUpdate({ old, current }: { old: string; current: string }): BaseUpdate | null {
+    return old === current ? null : { from: old, to: current, files: this.#changedFiles(old, current) }
   }
 
   /** The base commits the reviewed and the current head contain, or null when git can't find either. */
@@ -231,6 +240,7 @@ class ReviewDeltaBuilder {
       oldPatchId,
       currentPatchId,
       patchIdsMatch: oldPatchId && currentPatchId ? oldPatchId === currentPatchId : null,
+      baseUpdate: this.#baseUpdate(bases),
       text: [
         "Delta mode: rebase_compare",
         `Last reviewed range: ${oldRange}`,
@@ -259,6 +269,7 @@ class ReviewDeltaBuilder {
       oldPatchId: null,
       currentPatchId: null,
       patchIdsMatch: null,
+      baseUpdate: null,
       text: `${summary}\n`
     }
   }
@@ -387,7 +398,8 @@ function gateContext(
       changedFiles: delta.changedFiles,
       oldPatchId: delta.oldPatchId,
       currentPatchId: delta.currentPatchId,
-      patchIdsMatch: delta.patchIdsMatch
+      patchIdsMatch: delta.patchIdsMatch,
+      baseUpdate: delta.baseUpdate
     }
   }
 }
@@ -421,6 +433,10 @@ export function prepareGate(snapshot: ReviewSnapshot, workspace: string): GatePr
   if (reason === "synchronize" && delta.mode === "unavailable") {
     return { action: "review", reason: delta.summary }
   }
+  // The gate can't read source, so it can't tell whether new base code breaks this change.
+  if (reason === "synchronize" && bringsCode(delta.baseUpdate)) {
+    return { action: "review", reason: "the base branch brought in code since the last review" }
+  }
 
   if (delta.text.length > MAX_REVIEW_DELTA_EVIDENCE_CHARS) {
     if (snapshot.diff.text.length <= MAX_REVIEW_DELTA_EVIDENCE_CHARS) {
@@ -433,6 +449,7 @@ export function prepareGate(snapshot: ReviewSnapshot, workspace: string): GatePr
         oldPatchId: null,
         currentPatchId: null,
         patchIdsMatch: null,
+        baseUpdate: delta.baseUpdate,
         text: snapshot.diff.text
       }
     } else if (reason === "synchronize") {

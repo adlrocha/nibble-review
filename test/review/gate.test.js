@@ -202,25 +202,33 @@ test("large ancestor deltas fall back to the current PR diff for the gate", () =
   assert.doesNotMatch(result.deltaText, /fixtures\/large.json/u)
 })
 
-test("merging the base branch leaves its changes out of the gate's delta", () => {
-  const { repo, reviewed, defaultBranch } = createRepo()
-  git(repo, ["checkout", defaultBranch])
-  write(repo, "fixtures/large.json", `{\n  "payload": "${"x".repeat(100_000)}"\n}\n`)
-  const newBase = commit(repo, "main large fixture")
-  git(repo, ["checkout", "feature"])
-  git(repo, ["merge", "--no-edit", defaultBranch])
-  write(repo, "src/app.js", "export const value = 2;\n")
-  const head = commit(repo, "address the review")
-  const result = prepareGate(
-    reviewSnapshot({ reason: "synchronize", base: newBase, head, reviews: [botReview(reviewed)] }),
-    repo
-  )
+test("code from the base branch gets a full review, and documentation doesn't", () => {
+  for (const [file, action] of [
+    ["src/other.js", "review"],
+    ["package-lock.json", "review"],
+    ["docs/guide.md", "agent"]
+  ]) {
+    const { repo, reviewed, defaultBranch } = createRepo()
+    git(repo, ["checkout", defaultBranch])
+    write(repo, file, "changed on the base branch\n")
+    const newBase = commit(repo, "base update")
+    git(repo, ["checkout", "feature"])
+    git(repo, ["merge", "--no-edit", defaultBranch])
+    write(repo, "src/app.js", "export const value = 2;\n")
+    const head = commit(repo, "address the review")
+    const result = prepareGate(
+      reviewSnapshot({ reason: "synchronize", base: newBase, head, reviews: [botReview(reviewed)] }),
+      repo
+    )
 
-  assert.equal(result.action, "agent")
-  assert.equal(result.context.delta.mode, "ancestor_diff")
-  assert.deepEqual(result.context.delta.changedFiles, ["src/app.js"])
-  assert.match(result.deltaText, /value = 2/u)
-  assert.doesNotMatch(result.deltaText, /fixtures/u)
+    assert.equal(result.action, action, file)
+    if (action === "review") {
+      assert.match(result.reason, /base branch brought in code/u)
+    } else {
+      assert.deepEqual(result.context.delta.changedFiles, ["src/app.js"])
+      assert.doesNotMatch(result.deltaText, /changed on the base branch/u)
+    }
+  }
 })
 
 test("rebase-equivalent force push sends range comparison to the gate", () => {

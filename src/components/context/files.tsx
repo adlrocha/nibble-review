@@ -11,7 +11,9 @@ export const REVIEW_CONTEXT_PATHS = {
   pullRequest: ".nibble-review/pr.md",
   diff: ".nibble-review/pr.diff",
   history: ".nibble-review/history.md",
-  issues: ".nibble-review/issues.md"
+  issues: ".nibble-review/issues.md",
+  /** Only written for a follow-up after the base branch brought in code. */
+  baseUpdate: ".nibble-review/base-update.diff"
 } as const
 
 /** Materializes durable Agent evidence from the enriched review snapshot. */

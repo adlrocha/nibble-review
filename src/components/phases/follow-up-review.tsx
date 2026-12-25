@@ -1,9 +1,12 @@
-import { Agent, Block, evaluate, Include, Tool, type AML } from "@aml-jsx/sdk"
+import { Agent, Block, evaluate, File, Include, Tool, type AML } from "@aml-jsx/sdk"
+import { z } from "zod"
 
+import { bringsCode, readBaseUpdate, type BaseUpdateEvidence } from "../../lib/base-update.js"
 import { LAND_VERDICTS } from "../../lib/land.js"
 import { FollowUpAnswerSchema, stillOpen, type FollowUpAnswer, type FollowUpPlan } from "../../lib/follow-up.js"
+import { ReviewDiff } from "../../lib/review-diff.js"
 import { reviewVerdict } from "../../lib/review-queue.js"
-import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
+import { REVIEW_CONTEXT_INLINE_LIMIT_BYTES, REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
 import { createLaneReviewTools } from "../../tools/review.js"
 import { REVIEW_CONTEXT_PATHS } from "../context/files.js"
 import { ReviewContextPrompt } from "../context/prompt.js"
@@ -14,7 +17,7 @@ type FollowUpProps = Readonly<{ plan: FollowUpPlan }>
 const FollowUpAgent: AML.Component<FollowUpProps> = ({ plan }) => {
   const { queue } = useReviewContext()
   const tools = createLaneReviewTools(queue, "follow-up")
-  const { text, ...comparison } = plan.delta
+  const { text, baseUpdate: _baseUpdate, ...comparison } = plan.delta
   return (
     <Agent
       name="follow-up-review"
@@ -37,22 +40,81 @@ const FollowUpAgent: AML.Component<FollowUpProps> = ({ plan }) => {
   )
 }
 
+const BaseUpdateAnswerSchema = z
+  .object({
+    summary: z
+      .string()
+      .trim()
+      .min(1)
+      .max(600)
+      .describe("What the base update brought that this change relies on, and whether it still holds")
+  })
+  .strict()
+
+/** Checks only whether the change still works with the code the base branch brought in. */
+const BaseUpdateAgent: AML.Component<Readonly<{ evidence: BaseUpdateEvidence }>> = ({ evidence }) => {
+  const { queue } = useReviewContext()
+  const tools = createLaneReviewTools(queue, "base-update")
+  const { sharedFiles, sharedNames } = evidence
+  return (
+    <Agent
+      name="base-update-review"
+      permissions={{ filesystem: "read-only", network: false, shell: false }}
+      system="You check whether a change still works with the code its base branch just brought in. You look only at where the two meet."
+    >
+      <Tool use={tools.addReviewComment} />
+      <Tool use={tools.addReviewBlocker} />
+      <Block tag="base-update-policy">
+        <Include src="./instructions/base-update.md" maxBytes={REVIEW_POLICY_INCLUDE_LIMIT_BYTES} title={false} />
+      </Block>
+      <Block tag="where-they-meet">{JSON.stringify({ sharedFiles, sharedNames }, null, 2)}</Block>
+      <Block tag="base-update">
+        The base branch's new commits, also in {REVIEW_CONTEXT_PATHS.baseUpdate}. The checkout already contains them.
+        <Include path={REVIEW_CONTEXT_PATHS.baseUpdate} maxBytes={REVIEW_CONTEXT_INLINE_LIMIT_BYTES} title={false} />
+      </Block>
+      <ReviewContextPrompt diff />
+    </Agent>
+  )
+}
+
+/** Has one Agent review the base update, when there is one that can change behavior. */
+async function reviewBaseUpdate({ delta }: FollowUpPlan): Promise<string | null> {
+  const { github, snapshot } = useReviewContext()
+  if (!bringsCode(delta.baseUpdate)) {
+    return null
+  }
+  const evidence = readBaseUpdate(github.request.workspace, delta.baseUpdate, ReviewDiff.from(snapshot.diff.text))
+  const { summary } = await evaluate(
+    <>
+      <File path={REVIEW_CONTEXT_PATHS.baseUpdate}>
+        {evidence.diff.trim()
+          ? evidence.diff.trimEnd()
+          : "Only lockfiles or binary files changed; compare them in the checkout."}
+      </File>
+      <BaseUpdateAgent evidence={evidence} />
+    </>,
+    BaseUpdateAnswerSchema
+  )
+  return summary
+}
+
 /** Nothing changed and nothing was open, so there is nothing to ask a model. */
 function isUnchanged({ delta, previous }: FollowUpPlan): boolean {
   return delta.mode === "same_head" && previous.length === 0
 }
 
 /**
- * Reviews the change since the last local review with one Agent.
+ * Reviews the change since the last local review with one Agent, and a second
+ * one for the code a base update brought in.
  *
  * The verdict comes from the findings left open and the new ones, never from
  * the Agent's own words. It only serves local runs, so nothing is published.
  */
 export const FollowUpReview: AML.Component<FollowUpProps> = async ({ plan }) => {
   const { github, outcome, queue } = useReviewContext()
-  const answer: FollowUpAnswer = isUnchanged(plan)
-    ? { previous: [], summary: "Nothing changed since the last review, which left nothing open." }
-    : await evaluate(<FollowUpAgent plan={plan} />, FollowUpAnswerSchema)
+  const [answer, baseSummary]: [FollowUpAnswer, string | null] = isUnchanged(plan)
+    ? [{ previous: [], summary: "Nothing changed since the last review, which left nothing open." }, null]
+    : await Promise.all([evaluate(<FollowUpAgent plan={plan} />, FollowUpAnswerSchema), reviewBaseUpdate(plan)])
 
   queue.beginAudit()
   const findings = [...stillOpen(plan.previous, answer), ...queue.finalize().findings]
@@ -70,7 +132,7 @@ export const FollowUpReview: AML.Component<FollowUpProps> = async ({ plan }) => 
       since: plan.delta.lastReviewedCommit,
       findings,
       verdict: LAND_VERDICTS[verdict],
-      body: `## Since last review\n\n${answer.summary}\n\n## Verdict\n\n${verdict}`
+      body: `## Since last review\n\n${answer.summary}\n\n${baseSummary ? `## Base branch update\n\n${baseSummary}\n\n` : ""}## Verdict\n\n${verdict}`
     },
     publicationError
   )

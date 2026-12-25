@@ -19,8 +19,8 @@ export type ReviewLaneName = keyof typeof REVIEW_LANES
 export const REVIEW_LANE_NAMES = Object.keys(REVIEW_LANES) as [ReviewLaneName, ...ReviewLaneName[]]
 
 /** Who can stage findings: a specialist lane, or the one reviewer of a follow-up. */
-export type FindingAuthor = ReviewLaneName | "follow-up"
-const FINDING_ID_PREFIX: Record<FindingAuthor, string> = { ...REVIEW_LANES, "follow-up": "NEW" }
+export type FindingAuthor = ReviewLaneName | "follow-up" | "base-update"
+const FINDING_ID_PREFIX: Record<FindingAuthor, string> = { ...REVIEW_LANES, "follow-up": "NEW", "base-update": "BASE" }
 
 export const ReviewSeveritySchema = z.enum(["critical", "high", "low", "question", "nit"])
 export type ReviewSeverity = z.infer<typeof ReviewSeveritySchema>
