@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process"
-import { realpathSync } from "node:fs"
+import { readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { PI_CLI_ENV, PI_FORWARD_ENV, PI_SESSION_DIR_ENV } from "../lib/pi-env.js"
@@ -60,11 +61,32 @@ export function isolatedArgs(cli: string, args: readonly string[]): string[] {
   return [cli, ...PI_ISOLATION_FLAGS, ...args]
 }
 
+/**
+ * How long an Agent waits out a busy provider. pi gives up after 14 seconds by
+ * default, but two reviews at once can use up an account's parallel requests
+ * for minutes. These waits double from 2 seconds to a minute, about 4 minutes
+ * in total, before the fallback model gets its turn.
+ */
+const PI_RETRY_SETTINGS = { enabled: true, maxRetries: 8, baseDelayMs: 2000, maxAgentDelayMs: 60_000 } as const
+
+/** Adds the retry policy to the settings AML wrote for this pi process. */
+export function writeRetrySettings(agentDirectory: string): void {
+  const path = join(agentDirectory, "settings.json")
+  const settings: unknown = JSON.parse(readFileSync(path, "utf8"))
+  if (typeof settings !== "object" || settings === null || Array.isArray(settings)) {
+    throw new Error(`${path} is not a settings object`)
+  }
+  writeFileSync(path, `${JSON.stringify({ ...settings, retry: PI_RETRY_SETTINGS }, null, 2)}\n`)
+}
+
 function main(): void {
   const cli = process.env[PI_CLI_ENV]
   if (!cli) {
     process.stderr.write(`pi-isolated: ${PI_CLI_ENV} is not set\n`)
     process.exit(1)
+  }
+  if (process.env.PI_CODING_AGENT_DIR) {
+    writeRetrySettings(process.env.PI_CODING_AGENT_DIR)
   }
   const child = spawn(process.execPath, isolatedArgs(cli, process.argv.slice(2)), {
     env: isolatedEnv(process.env),
