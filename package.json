@@ -30,9 +30,9 @@
   },
   "dependencies": {
     "@aml-jsx/sdk": "0.10.0",
-    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
     "@octokit/rest": "^22.0.0",
-    "minimatch": "11.0.10",
+    "minimatch": "11.0.13",
     "pi-acp": "0.0.34",
     "pi-mcp-adapter": "5.2.0",
     "smol-toml": "1.9.1",
@@ -50,7 +50,6 @@
   },
   "overrides": {
     "@earendil-works/pi-coding-agent": {
-      "minimatch": "11.0.10",
       "semver": "7.8.6"
     },
     "pi-acp": {
