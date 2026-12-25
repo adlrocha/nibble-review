@@ -85,7 +85,7 @@ Replies to existing inline threads remain inline replies. Top-level questions or
 - Prepared GitHub writes are idempotent within a run.
 - An ambiguous mutation outcome is recorded and never replayed.
 - Dry run is the default CLI mode; live mutation requires --publish.
-- `--local` reviews an unpushed branch through the same tree. Its client refuses every GitHub write, it keeps no history itself: `--previous` hands it an earlier report, and then one Agent reviews only the change since, with every unanswered finding left open, and a run without a verdict is an error.
+- `--local` reviews an unpushed branch through the same tree. Its client refuses every GitHub write, it keeps no history itself: `--previous` hands it an earlier report, and then one Agent reviews only the change since, with every unanswered finding left open, a second one checks the change against any code the base branch brought in since (materialized as `.nibble-review/base-update.diff`), and a run without a verdict is an error.
 - In the action, land is advisory and separate from review publication: it runs after publication with no model, writes only a replaceable `## Risk` comment and a per-commit status, and its failures are warnings.
 - `land --json` prints the same decision with merge facts and evidence for a local tool. It writes nothing to GitHub, and because a caller acts on it, a failure exits non-zero with nothing on stdout.
 - A verdict record counts only at the end of a body this reviewer wrote, and publication strips land's markers from model text.

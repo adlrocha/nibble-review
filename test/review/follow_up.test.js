@@ -55,11 +55,17 @@ function inline(overrides = {}) {
 }
 
 /** Answers for the follow-up Agent and records every prompt; `stage` may call its Tools. */
-function reviewer(answer, stage = async () => undefined) {
+function reviewer(answer, stage = async () => undefined, baseStage = async () => undefined) {
   const prompts = []
+  const basePrompts = []
   const provider = new DeterministicAgentProvider({
     supportsSandbox: () => true,
     async respond(request, context) {
+      if (request.system.includes("base branch just brought in")) {
+        basePrompts.push(request.prompt)
+        await baseStage((name, input) => request.tools.find(tool => tool.name === name).execute(input, context))
+        return { text: "", structured: { summary: "The rounding helper changed." } }
+      }
       prompts.push(request.prompt)
       if (request.system.includes("what changed since the last review")) {
         await stage(
@@ -77,7 +83,7 @@ function reviewer(answer, stage = async () => undefined) {
       return { text: "Checked." }
     }
   })
-  return { prompts, provider }
+  return { prompts, basePrompts, provider }
 }
 
 async function followUp({ workspace, previous, provider, github = {}, progress }) {
@@ -178,6 +184,94 @@ test("an amended commit is compared with the one it replaced", async t => {
   const review = await followUp({ workspace, provider, previous: { headSha: reviewed, open: [] } })
   assert.equal(review.scope, "follow-up")
   assert.match(prompts[0], /rebase_compare[\s\S]*const c = 5/u)
+})
+
+test("code merged from the base branch is left out, but the author's own edits in the merge are not", async t => {
+  const { workspace, reviewed } = reviewedBranch(t)
+  git(workspace, "switch", "main")
+  commit(workspace, "from-main.ts", "export const line = 1\n".repeat(5000))
+  commit(workspace, "example.ts", "const a = 1\nconst fromMain = 9\n")
+  git(workspace, "switch", "feature")
+  commit(workspace, "before-merge.ts", "export const beforeMerge = true\n")
+  assert.throws(() => git(workspace, "merge", "main"))
+  fs.writeFileSync(path.join(workspace, "slipped-in.ts"), "export const slipped = true\n")
+  git(workspace, "add", "slipped-in.ts")
+  commit(workspace, "example.ts", "const a = 1\nconst fromMain = 9\nconst b = 2\nconst c = 7\n")
+  const { prompts, basePrompts, provider } = reviewer({ previous: [], summary: "Merged main." })
+  const review = await followUp({ workspace, provider, previous: { headSha: reviewed, open: [] } })
+
+  assert.equal(review.scope, "follow-up")
+  assert.equal(prompts.length, 1)
+  const comparison = prompts[0].split("<comparison>")[1]
+  assert.match(comparison, /base branch was merged in between/u)
+  assert.doesNotMatch(comparison, /from-main\.ts/u)
+  assert.match(comparison, /^\+export const beforeMerge = true$/mu)
+  assert.match(comparison, /^\+export const slipped = true$/mu)
+  assert.match(comparison, /^\+const c = 7$/mu)
+  assert.equal(basePrompts.length, 1)
+  assert.match(basePrompts[0], /"sharedFiles": \[\s*"example\.ts"\s*\]/u)
+})
+
+test("code the base branch brought in can break the change, even when it merges cleanly", async t => {
+  const { workspace } = reviewedBranch(t)
+  git(workspace, "switch", "main")
+  commit(workspace, "money.ts", "export function toCents(euros) {\n  return euros * 100\n}\n")
+  git(workspace, "switch", "-c", "payout")
+  const reviewed = commit(workspace, "payout.ts", "send(toCents(amount))\n")
+  git(workspace, "switch", "main")
+  commit(workspace, "money.ts", "export function toCents(cents) {\n  return cents\n}\n")
+  git(workspace, "switch", "payout")
+
+  for (const update of ["merge", "rebase"]) {
+    git(workspace, "switch", "-C", update, "payout")
+    git(workspace, update, "main")
+    const { prompts, basePrompts, provider } = reviewer(
+      { previous: [], summary: "Nothing of its own." },
+      undefined,
+      async call => {
+        const { kind: _kind, ...finding } = inline({
+          path: "payout.ts",
+          line: 1,
+          severity: "critical",
+          body: "Pays 1% of the amount: `toCents` now expects cents."
+        })
+        await call("add_review_comment", finding)
+      }
+    )
+    const review = await followUp({ workspace, provider, previous: { headSha: reviewed, open: [] } })
+    // A clean merge leaves the author's change as it was, so only the base update is reviewed.
+    assert.deepEqual([review.scope, prompts.length, basePrompts.length], ["follow-up", update === "merge" ? 0 : 1, 1])
+    assert.match(basePrompts[0], /"sharedNames": \[\s*"toCents"\s*\]/u)
+    assert.match(basePrompts[0], /^\+ {2}return cents$/mu)
+    assert.equal(review.verdict, "block")
+    assert.match(review.report, /## Base branch update\n\nThe rounding helper changed\./u)
+    assert.match(review.report, /Pays 1% of the amount/u)
+  }
+})
+
+test("a lockfile from the base branch reaches the second agent, whatever git is configured to print", async t => {
+  const { workspace } = reviewedBranch(t)
+  const reviewed = commit(workspace, "package-lock.json", '{ "is-odd": "1.0.0" }\n')
+  git(workspace, "switch", "main")
+  commit(workspace, "package-lock.json", '{ "left-pad": "2.0.0" }\n')
+  git(workspace, "switch", "feature")
+  git(workspace, "merge", "-X", "ours", "main")
+  git(workspace, "config", "color.ui", "always")
+  const { basePrompts, provider } = reviewer({ previous: [], summary: "Merged main." })
+  await followUp({ workspace, provider, previous: { headSha: reviewed, open: [] } })
+  assert.match(basePrompts[0], /^\+\{ "left-pad": "2\.0\.0" \}$/mu)
+  assert.match(basePrompts[0], /"sharedFiles": \[\s*"package-lock\.json"\s*\]/u)
+})
+
+test("documentation from the base branch needs no second agent", async t => {
+  const { workspace, reviewed } = reviewedBranch(t)
+  git(workspace, "switch", "main")
+  commit(workspace, "README.md", "Hello.\n")
+  git(workspace, "switch", "feature")
+  git(workspace, "merge", "main")
+  const { basePrompts, provider } = reviewer({ previous: [], summary: "Merged main." })
+  const review = await followUp({ workspace, provider, previous: { headSha: reviewed, open: [] } })
+  assert.deepEqual([review.verdict, basePrompts.length], ["lgtm", 0])
 })
 
 test("the same commit with nothing open passes without asking a model", async t => {

@@ -186,23 +186,13 @@ test("synchronize after an ancestor commit sends the commit delta to the gate", 
 })
 
 test("large ancestor deltas fall back to the current PR diff for the gate", () => {
-  const { repo, reviewed, defaultBranch } = createRepo()
-  git(repo, ["checkout", defaultBranch])
+  const { repo, base } = createRepo()
   write(repo, "fixtures/large.json", `{\n  "payload": "${"x".repeat(100_000)}"\n}\n`)
-  const newBase = commit(repo, "main large fixture")
-  git(repo, ["checkout", "feature"])
-  git(repo, ["merge", "--no-edit", defaultBranch])
-  const head = git(repo, ["rev-parse", "HEAD"])
-  const currentPrDiff = git(repo, ["diff", `${newBase}..${head}`])
-  const snapshot = reviewSnapshot(
-    {
-      reason: "synchronize",
-      base: newBase,
-      head,
-      reviews: [botReview(reviewed)]
-    },
-    currentPrDiff
-  )
+  const reviewed = commit(repo, "large fixture")
+  fs.rmSync(path.join(repo, "fixtures"), { recursive: true })
+  const head = commit(repo, "remove the fixture")
+  const currentPrDiff = git(repo, ["diff", `${base}..${head}`])
+  const snapshot = reviewSnapshot({ reason: "synchronize", base, head, reviews: [botReview(reviewed)] }, currentPrDiff)
   const result = prepareGate(snapshot, repo)
 
   assert.equal(result.action, "agent")
@@ -210,6 +200,39 @@ test("large ancestor deltas fall back to the current PR diff for the gate", () =
   assert.deepEqual(result.context.delta.changedFiles, ["src/app.js"])
   assert.match(result.deltaText, /src\/app.js/u)
   assert.doesNotMatch(result.deltaText, /fixtures\/large.json/u)
+})
+
+test("code from the base branch gets a full review, and documentation doesn't", () => {
+  for (const [file, action] of [
+    ["src/other.js", "review"],
+    ["package-lock.json", "review"],
+    ["src/instructions/lane.md", "review"],
+    ["docs/site/worker.js", "review"],
+    ["docs/page.mdx", "review"],
+    ["docs/guide.md", "agent"],
+    ["packages/app/docs/guide.md", "agent"]
+  ]) {
+    const { repo, reviewed, defaultBranch } = createRepo()
+    git(repo, ["checkout", defaultBranch])
+    write(repo, file, "changed on the base branch\n")
+    const newBase = commit(repo, "base update")
+    git(repo, ["checkout", "feature"])
+    git(repo, ["merge", "--no-edit", defaultBranch])
+    write(repo, "src/app.js", "export const value = 2;\n")
+    const head = commit(repo, "address the review")
+    const result = prepareGate(
+      reviewSnapshot({ reason: "synchronize", base: newBase, head, reviews: [botReview(reviewed)] }),
+      repo
+    )
+
+    assert.equal(result.action, action, file)
+    if (action === "review") {
+      assert.match(result.reason, /base branch brought in code/u)
+    } else {
+      assert.deepEqual(result.context.delta.changedFiles, ["src/app.js"])
+      assert.doesNotMatch(result.deltaText, /changed on the base branch/u)
+    }
+  }
 })
 
 test("rebase-equivalent force push sends range comparison to the gate", () => {
