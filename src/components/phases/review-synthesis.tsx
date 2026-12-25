@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import {
   compareReviewHistory,
+  describeComparison,
   isComparableReviewDelta,
   MAX_REVIEW_DELTA_EVIDENCE_CHARS
 } from "../../lib/review-gate.js"
@@ -112,7 +113,7 @@ export const ReviewSynthesis: AML.Component<ReviewSynthesisProps> = async ({ chi
   // Manual reviews bypass gate comparison, while follow-up gates may escalate.
   // Rebuild from the immutable snapshot so synthesis owns the evidence it publishes.
   const comparison = compareReviewHistory(review.snapshot, review.github.request.workspace)
-  const { text: comparisonText, ...comparisonMetadata } = comparison.delta
+  const { text: comparisonText } = comparison.delta
   const comparisonEvidenceComplete = comparisonText.length <= MAX_REVIEW_DELTA_EVIDENCE_CHARS
   const canUseSinceLastReview =
     comparisonEvidenceComplete && comparison.previousReview !== null && isComparableReviewDelta(comparison.delta.mode)
@@ -133,7 +134,7 @@ export const ReviewSynthesis: AML.Component<ReviewSynthesisProps> = async ({ chi
               }
             : null,
           comparison: {
-            ...comparisonMetadata,
+            ...describeComparison(comparison.delta),
             evidence_complete: comparisonEvidenceComplete,
             evidence: comparisonEvidenceComplete ? comparisonText : null
           }

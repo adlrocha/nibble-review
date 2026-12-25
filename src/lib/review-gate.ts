@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { compactContextText } from "../services/github/context-model.js"
 import type { ReviewSnapshot } from "../types/review.js"
 import { reviewAuthorship } from "./review-authorship.js"
+import { bringsCode, PLAIN_DIFF_FLAGS, type BaseUpdate } from "./base-update.js"
 import { ReviewDiff } from "./review-diff.js"
 
 export type GateDecision =
@@ -33,7 +34,16 @@ export type ReviewDelta = {
   oldPatchId: string | null
   currentPatchId: string | null
   patchIdsMatch: boolean | null
+  /** What the base branch brought in since the last review; `text` leaves it out where git can. */
+  baseUpdate: BaseUpdate | null
   text: string
+}
+
+/** A comparison without its diff text or its base update, which Agents get separately. */
+export function describeComparison(delta: ReviewDelta): Omit<ReviewDelta, "text" | "baseUpdate"> {
+  const { mode, summary, lastReviewedCommit, currentHead, changedFiles, oldPatchId, currentPatchId, patchIdsMatch } =
+    delta
+  return { mode, summary, lastReviewedCommit, currentHead, changedFiles, oldPatchId, currentPatchId, patchIdsMatch }
 }
 
 /** Latest completed bot review that can anchor a historical comparison. */
@@ -134,14 +144,20 @@ class ReviewDeltaBuilder {
 
     const ancestor = this.#run(["merge-base", "--is-ancestor", lastReviewedCommit, currentHead]).status === 0
     return ancestor
-      ? this.#ancestor(lastReviewedCommit, currentHead)
+      ? this.#ancestor(snapshot.pullRequest.baseRefOid || null, lastReviewedCommit, currentHead)
       : this.#rebase(snapshot.pullRequest.baseRefOid || null, lastReviewedCommit, currentHead)
   }
 
-  /** Uses a normal commit range when the reviewed commit remains in history. */
-  #ancestor(lastReviewedCommit: string, currentHead: string): ReviewDelta {
-    const range = `${lastReviewedCommit}..${currentHead}`
-    const raw = this.#text(["diff", "--find-renames", range])
+  /** Compares with the reviewed commit while it remains in history, leaving out what a base merge brought in. */
+  #ancestor(base: string | null, lastReviewedCommit: string, currentHead: string): ReviewDelta {
+    const bases = this.#mergeBases(base, lastReviewedCommit, currentHead)
+    const baseMerged = bases !== null && bases.old !== bases.current
+    const updated = baseMerged ? this.#withBaseUpdate(lastReviewedCommit, bases.current) : null
+    const from = updated ?? lastReviewedCommit
+    const baseNote = updated
+      ? " The base branch was merged in between; its own changes are left out, and conflicts it caused show as removed conflict markers."
+      : " The base branch was merged in between, and its changes are included because git could not separate them (that needs git 2.38 or newer)."
+    const raw = this.#text(["diff", ...PLAIN_DIFF_FLAGS, "--find-renames", from, currentHead])
     if (raw === null) {
       return this.#result(
         "unavailable",
@@ -153,23 +169,49 @@ class ReviewDeltaBuilder {
     const diff = ReviewDiff.from(raw)
     return {
       mode: "ancestor_diff",
-      summary: `Delta from last reviewed commit ${lastReviewedCommit} to current head ${currentHead}.`,
+      summary: `Delta from last reviewed commit ${lastReviewedCommit} to current head ${currentHead}.${baseMerged ? baseNote : ""}`,
       lastReviewedCommit,
       currentHead,
-      changedFiles: this.#changedFiles(range),
+      changedFiles: this.#changedFiles(from, currentHead),
       oldPatchId: null,
       currentPatchId: this.#patchId(diff.text),
       patchIdsMatch: null,
+      baseUpdate: bases && baseMerged ? this.#baseUpdate(bases) : null,
       text: diff.text
     }
   }
 
+  /** Names the base commits that came in, so nothing left out of the delta goes unmentioned. */
+  #baseUpdate({ old, current }: { old: string; current: string }): BaseUpdate | null {
+    return old === current ? null : { from: old, to: current, files: this.#changedFiles(old, current) }
+  }
+
+  /** The base commits the reviewed and the current head contain, or null when git can't find either. */
+  #mergeBases(
+    base: string | null,
+    lastReviewedCommit: string,
+    currentHead: string
+  ): { old: string; current: string } | null {
+    const verifiedBase = this.#commit(base)
+    const old = verifiedBase ? this.#text(["merge-base", lastReviewedCommit, verifiedBase]) : null
+    const current = verifiedBase ? this.#text(["merge-base", currentHead, verifiedBase]) : null
+    return old && current ? { old, current } : null
+  }
+
+  /**
+   * The tree the reviewed commit would have after merging `currentBase`, or null
+   * when git can't build it. Anything the author changed since still differs from it.
+   */
+  #withBaseUpdate(lastReviewedCommit: string, currentBase: string): string | null {
+    const merged = this.#run(["merge-tree", "--write-tree", "--no-messages", lastReviewedCommit, currentBase])
+    // Exit code 1 is a merge with conflicts, whose tree holds the conflict markers.
+    return merged.status === 0 || merged.status === 1 ? merged.stdout.split("\n")[0] || null : null
+  }
+
   /** Compares patch ranges after a force-push or rebase changed commit ancestry. */
   #rebase(base: string | null, lastReviewedCommit: string, currentHead: string): ReviewDelta {
-    const verifiedBase = this.#commit(base)
-    const oldBase = verifiedBase ? this.#text(["merge-base", lastReviewedCommit, verifiedBase]) : null
-    const currentBase = verifiedBase ? this.#text(["merge-base", currentHead, verifiedBase]) : null
-    if (!oldBase || !currentBase) {
+    const bases = this.#mergeBases(base, lastReviewedCommit, currentHead)
+    if (!bases) {
       return this.#result(
         "unavailable",
         "Could not reconstruct patch ranges after the pull request history changed.",
@@ -178,10 +220,11 @@ class ReviewDeltaBuilder {
       )
     }
 
+    const { old: oldBase, current: currentBase } = bases
     const oldRange = `${oldBase}..${lastReviewedCommit}`
     const currentRange = `${currentBase}..${currentHead}`
-    const oldPatch = this.#text(["diff", "--find-renames", oldRange])
-    const currentPatch = this.#text(["diff", "--find-renames", currentRange])
+    const oldPatch = this.#text(["diff", ...PLAIN_DIFF_FLAGS, "--find-renames", oldRange])
+    const currentPatch = this.#text(["diff", ...PLAIN_DIFF_FLAGS, "--find-renames", currentRange])
     if (oldPatch === null || currentPatch === null) {
       return this.#result(
         "unavailable",
@@ -194,16 +237,18 @@ class ReviewDeltaBuilder {
     const oldPatchId = this.#patchId(ReviewDiff.from(oldPatch).text)
     const currentPatchId = this.#patchId(ReviewDiff.from(currentPatch).text)
     const patchIdsMatch = Boolean(oldPatchId && currentPatchId && oldPatchId === currentPatchId)
-    const rangeDiff = this.#text(["range-diff", oldRange, currentRange]) || "(range-diff unavailable or empty)"
+    const rangeDiff =
+      this.#text(["range-diff", "--no-color", oldRange, currentRange]) || "(range-diff unavailable or empty)"
     return {
       mode: "rebase_compare",
       summary: "Commit ancestry changed; comparing the previous and current pull request patch ranges.",
       lastReviewedCommit,
       currentHead,
-      changedFiles: this.#changedFiles(currentRange),
+      changedFiles: this.#changedFiles(currentBase, currentHead),
       oldPatchId,
       currentPatchId,
       patchIdsMatch: oldPatchId && currentPatchId ? oldPatchId === currentPatchId : null,
+      baseUpdate: this.#baseUpdate(bases),
       text: [
         "Delta mode: rebase_compare",
         `Last reviewed range: ${oldRange}`,
@@ -232,12 +277,13 @@ class ReviewDeltaBuilder {
       oldPatchId: null,
       currentPatchId: null,
       patchIdsMatch: null,
+      baseUpdate: null,
       text: `${summary}\n`
     }
   }
 
-  #changedFiles(range: string): string[] {
-    return (this.#text(["diff", "--name-only", range]) || "").split(/\r?\n/u).filter(Boolean)
+  #changedFiles(from: string, to: string): string[] {
+    return (this.#text(["diff", "--name-only", from, to]) || "").split(/\r?\n/u).filter(Boolean)
   }
 
   #patchId(patch: string): string | null {
@@ -360,7 +406,8 @@ function gateContext(
       changedFiles: delta.changedFiles,
       oldPatchId: delta.oldPatchId,
       currentPatchId: delta.currentPatchId,
-      patchIdsMatch: delta.patchIdsMatch
+      patchIdsMatch: delta.patchIdsMatch,
+      baseUpdate: delta.baseUpdate
     }
   }
 }
@@ -394,6 +441,10 @@ export function prepareGate(snapshot: ReviewSnapshot, workspace: string): GatePr
   if (reason === "synchronize" && delta.mode === "unavailable") {
     return { action: "review", reason: delta.summary }
   }
+  // The gate can't read source, so it can't tell whether new base code breaks this change.
+  if (reason === "synchronize" && bringsCode(delta.baseUpdate)) {
+    return { action: "review", reason: "the base branch brought in code since the last review" }
+  }
 
   if (delta.text.length > MAX_REVIEW_DELTA_EVIDENCE_CHARS) {
     if (snapshot.diff.text.length <= MAX_REVIEW_DELTA_EVIDENCE_CHARS) {
@@ -406,6 +457,7 @@ export function prepareGate(snapshot: ReviewSnapshot, workspace: string): GatePr
         oldPatchId: null,
         currentPatchId: null,
         patchIdsMatch: null,
+        baseUpdate: delta.baseUpdate,
         text: snapshot.diff.text
       }
     } else if (reason === "synchronize") {
