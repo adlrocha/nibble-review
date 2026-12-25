@@ -1,6 +1,7 @@
 import { Agent, Block, evaluate, Include, type AML } from "@aml-jsx/sdk"
 import { z } from "zod"
 
+import { bringsCode } from "../../lib/base-update.js"
 import { prepareGate, type GateDeltaMode } from "../../lib/review-gate.js"
 import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
 import { REVIEW_CONTEXT_PATHS } from "../context/files.js"
@@ -83,6 +84,14 @@ export async function decideReviewGate(): Promise<ReviewGateResult> {
     return {
       decision: "review",
       reason: "no-review requires a comparable previous review",
+      source: "deterministic"
+    }
+  }
+  // A mention may be answered after a base update, but not turned into an approval.
+  if (decision.decision === "no-review" && bringsCode(prepared.context.delta.baseUpdate)) {
+    return {
+      decision: "review",
+      reason: "the base branch brought in code since the last review",
       source: "deterministic"
     }
   }
