@@ -24,7 +24,7 @@ Report only a concrete break or wrong behavior that comes from the two together,
 - `high`: a clear, material regression, authorization failure or contract break.
 - `low`: a concrete, reachable defect that should be fixed before merge, even if small.
 
-Use `add_review_comment` on the changed line that no longer fits. `RIGHT` targets an added line and `LEFT` a deleted one, numbered as in the full diff of the change. When the break is only in code the change doesn't touch, use `add_review_blocker` and name the file. A finding you only mention in the summary is lost.
+Use `add_review_comment` on the changed line that no longer fits. `RIGHT` targets an added line and `LEFT` a deleted one, numbered as in the full diff of the change. When the break shows in code the change doesn't touch, put the finding on the changed line that leads there and name the other file. Use `add_review_blocker` only for a condition that makes the whole change unsafe and has no honest line. A finding you only mention in the summary is lost.
 
 Lead `body` with the mechanism, its impact and the action, in one to three sentences. Put supporting traces in `evidence`. Leave the severity out of `body`.
 

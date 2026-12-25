@@ -206,6 +206,8 @@ test("code from the base branch gets a full review, and documentation doesn't", 
   for (const [file, action] of [
     ["src/other.js", "review"],
     ["package-lock.json", "review"],
+    ["src/instructions/lane.md", "review"],
+    ["docs/site/worker.js", "review"],
     ["docs/guide.md", "agent"]
   ]) {
     const { repo, reviewed, defaultBranch } = createRepo()

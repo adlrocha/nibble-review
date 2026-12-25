@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { compactContextText } from "../services/github/context-model.js"
 import type { ReviewSnapshot } from "../types/review.js"
 import { reviewAuthorship } from "./review-authorship.js"
-import { bringsCode, type BaseUpdate } from "./base-update.js"
+import { bringsCode, PLAIN_DIFF_FLAGS, type BaseUpdate } from "./base-update.js"
 import { ReviewDiff } from "./review-diff.js"
 
 export type GateDecision =
@@ -150,7 +150,7 @@ class ReviewDeltaBuilder {
     const baseNote = updated
       ? " The base branch was merged in between; its own changes are left out, and conflicts it caused show as removed conflict markers."
       : " The base branch was merged in between, and its changes are included because git could not separate them (that needs git 2.38 or newer)."
-    const raw = this.#text(["diff", "--find-renames", from, currentHead])
+    const raw = this.#text(["diff", ...PLAIN_DIFF_FLAGS, "--find-renames", from, currentHead])
     if (raw === null) {
       return this.#result(
         "unavailable",
@@ -216,8 +216,8 @@ class ReviewDeltaBuilder {
     const { old: oldBase, current: currentBase } = bases
     const oldRange = `${oldBase}..${lastReviewedCommit}`
     const currentRange = `${currentBase}..${currentHead}`
-    const oldPatch = this.#text(["diff", "--find-renames", oldRange])
-    const currentPatch = this.#text(["diff", "--find-renames", currentRange])
+    const oldPatch = this.#text(["diff", ...PLAIN_DIFF_FLAGS, "--find-renames", oldRange])
+    const currentPatch = this.#text(["diff", ...PLAIN_DIFF_FLAGS, "--find-renames", currentRange])
     if (oldPatch === null || currentPatch === null) {
       return this.#result(
         "unavailable",
@@ -230,7 +230,8 @@ class ReviewDeltaBuilder {
     const oldPatchId = this.#patchId(ReviewDiff.from(oldPatch).text)
     const currentPatchId = this.#patchId(ReviewDiff.from(currentPatch).text)
     const patchIdsMatch = Boolean(oldPatchId && currentPatchId && oldPatchId === currentPatchId)
-    const rangeDiff = this.#text(["range-diff", oldRange, currentRange]) || "(range-diff unavailable or empty)"
+    const rangeDiff =
+      this.#text(["range-diff", "--no-color", oldRange, currentRange]) || "(range-diff unavailable or empty)"
     return {
       mode: "rebase_compare",
       summary: "Commit ancestry changed; comparing the previous and current pull request patch ranges.",

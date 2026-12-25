@@ -86,11 +86,7 @@ async function reviewBaseUpdate({ delta }: FollowUpPlan): Promise<string | null>
   const evidence = readBaseUpdate(github.request.workspace, delta.baseUpdate, ReviewDiff.from(snapshot.diff.text))
   const { summary } = await evaluate(
     <>
-      <File path={REVIEW_CONTEXT_PATHS.baseUpdate}>
-        {evidence.diff.trim()
-          ? evidence.diff.trimEnd()
-          : "Only lockfiles or binary files changed; compare them in the checkout."}
-      </File>
+      <File path={REVIEW_CONTEXT_PATHS.baseUpdate}>{evidence.diff.trimEnd()}</File>
       <BaseUpdateAgent evidence={evidence} />
     </>,
     BaseUpdateAnswerSchema

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 
-import { ReviewDiff } from "./review-diff.js"
+import type { ReviewDiff } from "./review-diff.js"
 
 /** The base branch commits a merge or rebase brought into the change since its last review. */
 export type BaseUpdate = { from: string; to: string; files: string[] }
@@ -14,10 +14,14 @@ export type BaseUpdateEvidence = {
   sharedNames: string[]
 }
 
+/** Keep a personal git configuration from changing the diff text that is parsed. */
+export const PLAIN_DIFF_FLAGS = ["--no-color", "--no-ext-diff", "--no-textconv"] as const
+
 /** Enough names to steer the Agent without flooding its prompt; it can search for the rest. */
 const MAX_SHARED_NAMES = 100
 
-const DOCUMENTATION = /(?:^|\/)docs\/|\.(?:md|mdx|txt)$/iu
+/** Only these are never read at run time. Other Markdown may be an Agent's instructions or a page. */
+const DOCUMENTATION = /^docs\/.*\.(?:md|txt)$|(?:^|\/)(?:README|CHANGELOG|LICENSE)(?:\.(?:md|txt))?$/iu
 const DEFINITION =
   /\b(?:function|const|let|var|class|interface|type|enum|def|fn|func|struct|trait|table|view|procedure)\s+[`"']?([A-Za-z_$][\w$]{2,})/giu
 const NAME = /[A-Za-z_$][\w$]{2,}/gu
@@ -53,7 +57,7 @@ function mentionedNames(diff: string): Set<string> {
 
 /** Reads what the base branch changed and where it meets the change, or throws when git can't. */
 export function readBaseUpdate(workspace: string, update: BaseUpdate, change: ReviewDiff): BaseUpdateEvidence {
-  const result = spawnSync("git", ["diff", "--find-renames", update.from, update.to], {
+  const result = spawnSync("git", ["diff", ...PLAIN_DIFF_FLAGS, "--find-renames", update.from, update.to], {
     cwd: workspace,
     encoding: "utf8",
     maxBuffer: 200 * 1024 * 1024
@@ -61,7 +65,8 @@ export function readBaseUpdate(workspace: string, update: BaseUpdate, change: Re
   if (result.status !== 0) {
     throw new Error(`cannot read what the base branch brought in: ${result.error?.message ?? result.stderr.trim()}`)
   }
-  const diff = ReviewDiff.from(result.stdout).text
+  // Unfiltered: a lockfile or binary change can break the change too.
+  const diff = result.stdout
   const changedFiles = new Set(change.files.map(file => file.path))
   const mentioned = mentionedNames(change.text)
   return {

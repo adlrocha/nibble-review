@@ -249,6 +249,18 @@ test("code the base branch brought in can break the change, even when it merges 
   }
 })
 
+test("a lockfile from the base branch reaches the second agent, whatever git is configured to print", async t => {
+  const { workspace, reviewed } = reviewedBranch(t)
+  git(workspace, "switch", "main")
+  commit(workspace, "package-lock.json", '{ "left-pad": "2.0.0" }\n')
+  git(workspace, "switch", "feature")
+  git(workspace, "merge", "main")
+  git(workspace, "config", "color.ui", "always")
+  const { basePrompts, provider } = reviewer({ previous: [], summary: "Merged main." })
+  await followUp({ workspace, provider, previous: { headSha: reviewed, open: [] } })
+  assert.match(basePrompts[0], /^\+\{ "left-pad": "2\.0\.0" \}$/mu)
+})
+
 test("documentation from the base branch needs no second agent", async t => {
   const { workspace, reviewed } = reviewedBranch(t)
   git(workspace, "switch", "main")
