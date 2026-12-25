@@ -1870,6 +1870,38 @@ test("a stand-in recommendation is left out of the review", async t => {
   assert.doesNotMatch(result.body, /placeholder|## Recommendations/u)
 })
 
+test("a stand-in comparison falls back to the full summary", async t => {
+  const history = reviewHistoryFixture(t)
+  const github = fakeGitHub({
+    pullRequest: { baseRefOid: history.base, headRefOid: history.head },
+    reviews: [
+      {
+        id: 88,
+        user: { login: "nibble-review[bot]" },
+        body: "Previous review body.",
+        state: "COMMENTED",
+        submitted_at: "2026-08-29T11:00:00Z",
+        commit_id: history.reviewed
+      }
+    ]
+  })
+  const synthesis = {
+    direct_answer: null,
+    summary: "Adds a retry to the export.",
+    since_last_review: "placeholder",
+    recommendation: null
+  }
+  const result = await runReview(
+    reviewOptions(t, github.client, {
+      workspace: history.workspace,
+      request: { workspaceHeadSha: history.head }
+    }),
+    () => reviewProvider({ synthesis })
+  )
+  assert.match(result.body, /## Review Summary\n\nAdds a retry to the export\./u)
+  assert.doesNotMatch(result.body, /placeholder|## Since last review/u)
+})
+
 test("an audit whose provider never came back fails instead of publishing unaudited findings", async t => {
   const github = fakeGitHub()
   await assert.rejects(
