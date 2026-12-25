@@ -13,24 +13,20 @@ import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
 import { ReviewContextPrompt } from "../context/prompt.js"
 import { useReviewContext } from "../context/review-context.js"
 
-/** One or two words, such as "placeholder", tell the author nothing. */
-function isSentence(value: string): boolean {
-  return value.split(/\s+/u).length >= 3
-}
+/** Words a model leaves in a required field it never filled in. */
+const STAND_IN = /^\W*(?:placeholder|todo|tbd|n\/a|summary|text|string)\W*$/iu
 
 const SummarySchema = z
   .string()
   .trim()
   .min(1)
   .max(600)
-  .refine(isSentence, "summary must be a sentence about this review")
   .refine(value => value.split(/\s+/u).length <= 80, "summary must contain at most 80 words")
 const RecommendationSchema = z
   .string()
   .trim()
   .min(1)
   .max(400)
-  .refine(isSentence, "recommendation must be a sentence about this review")
   .refine(value => value.split(/\s+/u).length <= 50, "recommendation must contain at most 50 words")
 const SinceLastReviewSchema = SummarySchema.nullable()
   .default(null)
@@ -48,7 +44,7 @@ const WhereToLookSchema = z
 const SynthesisSchema = z
   .object({
     direct_answer: z.string().trim().min(1).max(2_000).nullable(),
-    summary: SummarySchema,
+    summary: SummarySchema.refine(value => !STAND_IN.test(value), "summary must describe this review"),
     since_last_review: SinceLastReviewSchema,
     recommendation: RecommendationSchema.nullable(),
     where_to_look: WhereToLookSchema
