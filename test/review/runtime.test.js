@@ -399,8 +399,9 @@ test("pi provider launches an isolated pi with read-only tools and no GitHub cre
   const fakePi = path.join(fakeDirectory, "pi.mjs")
   fs.writeFileSync(
     fakePi,
-    `import { appendFileSync } from "node:fs"
-appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env, cwd: process.cwd() }) + "\\n")
+    `import { appendFileSync, readFileSync } from "node:fs"
+const settings = JSON.parse(readFileSync(process.env.PI_CODING_AGENT_DIR + "/settings.json", "utf8"))
+appendFileSync(${JSON.stringify(capture)}, JSON.stringify({ argv: process.argv.slice(2), env: process.env, cwd: process.cwd(), settings }) + "\\n")
 setTimeout(() => {}, 30_000)
 `
   )
@@ -461,6 +462,12 @@ setTimeout(() => {}, 30_000)
   assert.equal(launch.env.ACTIONS_RUNTIME_TOKEN, undefined)
   assert.equal(launch.env.PI_OFFLINE, "1")
   assert.equal(fs.realpathSync(launch.cwd), fs.realpathSync(workspace))
+  // Another review can hold the account's parallel requests for minutes.
+  const { enabled, maxRetries, baseDelayMs, maxAgentDelayMs } = launch.settings.retry
+  const waits = Array.from({ length: maxRetries }, (_, retry) => Math.min(baseDelayMs * 2 ** retry, maxAgentDelayMs))
+  assert.equal(enabled, true)
+  assert.ok(waits.reduce((total, wait) => total + wait, 0) >= 5 * 60_000)
+  assert.equal(launch.settings.quietStartup, true, "AML's own settings stay")
 })
 
 test("GitHub client binds a review request to the inspected commit", async t => {

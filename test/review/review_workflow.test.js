@@ -363,6 +363,7 @@ function reviewProvider(options = {}) {
   return new DeterministicAgentProvider({
     name: "aml-review-test",
     async respond(request, context) {
+      options.onRequest?.(request)
       if (request.system.includes("route pull-request follow-up") && options.gate) {
         return { text: "", structured: options.gate }
       }
@@ -1872,7 +1873,7 @@ test("a lane whose provider never came back fails the review instead of passing 
     runReview(reviewOptions(t, github.client, { laneCheckpointDirectory, laneCheckpointSecret }), () => provider),
     error => {
       assert.equal(error.name, "ReviewUnavailableError")
-      assert.match(error.message, /intent-contract: the model provider failed and its retries ran out/u)
+      assert.match(error.message, /intent-contract: .*the model provider failed and its retries ran out/u)
       return true
     }
   )
@@ -1881,10 +1882,46 @@ test("a lane whose provider never came back fails the review instead of passing 
   assert.throws(() => readCheckpoint(laneCheckpointDirectory, "intent-contract"))
 })
 
-test("a lane that recovered after retries still counts", async t => {
-  const provider = reviewProvider({ laneSummaries: { "intent-contract": `${retries}Checked the contract.` } })
-  const result = await runReview(reviewOptions(t, fakeGitHub().client), () => provider)
-  assert.equal(result.status, "reviewed")
+/** Runs a review whose intent lane had to retry; `log` says how pi recorded each lane's last answer. */
+async function reviewAfterRetries(t, streamed, log) {
+  return runReview(reviewOptions(t, fakeGitHub().client), ({ sessionDirectory }) => {
+    return reviewProvider({
+      laneSummaries: { "intent-contract": streamed },
+      onRequest({ prompt }) {
+        const lane = laneName(prompt)
+        // pi keeps every failed attempt in the log, before the last one.
+        const failed = { role: "assistant", stopReason: "error", content: [] }
+        const answer = { role: "assistant", stopReason: log(lane), content: [{ type: "text", text: "Checked it." }] }
+        fs.writeFileSync(
+          path.join(sessionDirectory, `${lane ?? "other"}.jsonl`),
+          [{ role: "user", content: prompt }, failed, answer]
+            .map(message => `${JSON.stringify({ type: "message", message })}\n`)
+            .join("")
+        )
+      }
+    })
+  })
+}
+
+test("a lane that recovered after retries still counts, even when its last answer needed one", async t => {
+  const waiting = "Read the diff.Retrying (attempt 8/8, waiting 60s)..."
+  for (const streamed of [`${retries}Checked it.`, `${waiting}Checked it.Retry finished, resuming.`]) {
+    const result = await reviewAfterRetries(t, streamed, () => "stop")
+    assert.equal(result.status, "reviewed")
+  }
+})
+
+test("half an answer never counts, even when it reads like another lane's finished one", async t => {
+  const waiting = "Retrying (attempt 1/8, waiting 2s)..."
+  for (const streamed of [
+    `${waiting}Checked it.Retry finished, resuming.`,
+    `${waiting}Read it.Retry finished, resuming.Checked it.`
+  ]) {
+    await assert.rejects(
+      reviewAfterRetries(t, streamed, lane => (lane === "intent-contract" ? "error" : "stop")),
+      /its retries ran out/u
+    )
+  }
 })
 
 test("a review whose summary is a stand-in word fails instead of being published", async t => {

@@ -6,7 +6,7 @@ import test from "node:test"
 
 import { PI_ISOLATION_FLAGS, isolatedArgs, isolatedEnv } from "../../dist/cli/pi-isolated.js"
 import { PI_FORWARD_ENV, PI_SESSION_DIR_ENV } from "../../dist/lib/pi-env.js"
-import { readPiUsage, withPiUsage } from "../../dist/lib/pi-usage.js"
+import { readPiUsage, withPiUsage } from "../../dist/lib/pi-sessions.js"
 import {
   PROJECT_PI_DIRECTORY,
   QUARANTINED_PI_DIRECTORY,

@@ -8,7 +8,8 @@ import { AmlRuntime, localWorkspace, ParallelError } from "@aml-jsx/sdk"
 import { createReviewContextEnvironment, ReviewContextProvider } from "./components/context/review-context.js"
 import { LaneCheckpoints } from "./lib/lane-checkpoints.js"
 import { quarantineProjectPiConfig } from "./lib/project-pi-config.js"
-import { readPiUsage, withPiUsage } from "./lib/pi-usage.js"
+import { agentFinished, readPiUsage, withPiUsage } from "./lib/pi-sessions.js"
+import { rejectUnfinishedAnswers } from "./lib/provider-retries.js"
 import { createReviewProvider } from "./lib/review-provider.js"
 import type { PublishedReview, ReviewAttempt, ReviewRequest, ReviewRunResult } from "./types/review.js"
 import { REVIEW_LANE_NAMES } from "./lib/review-queue.js"
@@ -97,7 +98,7 @@ export async function runReview(
       ...(options.thinkingLevel ? { thinkingLevel: options.thinkingLevel } : {})
     })
     const runtime = new AmlRuntime({
-      agentProvider: provider,
+      agentProvider: rejectUnfinishedAnswers(provider, reference => agentFinished(sessionDirectory, reference)),
       // Application-owned Include sources resolve beside the compiled reviewer while the provider
       // remains pinned to the repository under review.
       cwd: fileURLToPath(new URL(".", import.meta.url)),

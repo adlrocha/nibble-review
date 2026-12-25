@@ -4,7 +4,6 @@ import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
 import { REVIEW_CONTEXT_PATHS } from "../context/files.js"
 import { ReviewContextPrompt } from "../context/prompt.js"
 import { useReviewContext } from "../context/review-context.js"
-import { assertProviderAnswered } from "../../lib/provider-retries.js"
 import type { ReviewLaneName } from "../../lib/review-queue.js"
 import { createGitHubReadTools } from "../../tools/github-read.js"
 import { createLaneReviewTools } from "../../tools/review.js"
@@ -72,7 +71,6 @@ export const ReviewLane: AML.Component<ReviewLaneProps> = async ({ lane, childre
     </Agent>
   )
 
-  assertProviderAnswered(assessment)
   const summary = queue.complete(lane, assessment)
   checkpoints?.store.save(lane, checkpoints.scope, {
     summary,

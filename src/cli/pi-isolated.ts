@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
 import { PI_CLI_ENV, PI_FORWARD_ENV, PI_SESSION_DIR_ENV } from "../lib/pi-env.js"
+import { writeRetrySettings } from "../lib/provider-retries.js"
 
 /** Flags that stop pi from loading anything the reviewed repository controls. */
 export const PI_ISOLATION_FLAGS = [
@@ -65,6 +66,9 @@ function main(): void {
   if (!cli) {
     process.stderr.write(`pi-isolated: ${PI_CLI_ENV} is not set\n`)
     process.exit(1)
+  }
+  if (process.env.PI_CODING_AGENT_DIR) {
+    writeRetrySettings(process.env.PI_CODING_AGENT_DIR)
   }
   const child = spawn(process.execPath, isolatedArgs(cli, process.argv.slice(2)), {
     env: isolatedEnv(process.env),
