@@ -13,7 +13,7 @@ import { REVIEW_POLICY_INCLUDE_LIMIT_BYTES } from "../../prompt-limits.js"
 import { ReviewContextPrompt } from "../context/prompt.js"
 import { useReviewContext } from "../context/review-context.js"
 
-/** Words a model leaves in a required field it never filled in. */
+/** Words a model leaves in a field it never filled in. */
 const STAND_IN = /^\W*(?:placeholder|todo|tbd|n\/a|summary|text|string)\W*$/iu
 
 /** An optional field with only a stand-in word counts as left out. */
@@ -169,6 +169,10 @@ export const ReviewSynthesis: AML.Component<ReviewSynthesisProps> = async ({ chi
   // Thread replies are published beside their original comment. Even if a
   // provider ignores the prompt, they must never leak into the top-level body.
   const directAnswer = topLevelActionItems.length > 0 ? synthesis.direct_answer : null
+  if (directAnswer && STAND_IN.test(directAnswer)) {
+    // Leaving it out would skip someone's question without telling them.
+    throw new Error("synthesis answered a question with a stand-in word")
+  }
   // An LGTM has no required work regardless of prose a provider returns
   // against the structured contract.
   const recommendation = finalVerdict === "✅ LGTM" ? null : dropStandIn(synthesis.recommendation)

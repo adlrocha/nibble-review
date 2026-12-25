@@ -1559,6 +1559,41 @@ test("full reviews preserve a direct trigger answer before the review summary", 
   assert.match(synthesis.request.prompt, /please review this and tell me whether stale responses stay blocked/u)
 })
 
+test("a stand-in answer to a question fails the review instead of being published", async t => {
+  const github = fakeGitHub()
+  const options = reviewOptions(t, github.client)
+  const eventFile = path.join(options.request.workspace, "event.json")
+  fs.writeFileSync(
+    eventFile,
+    JSON.stringify({
+      action: "created",
+      comment: {
+        id: 77,
+        body: "@nibble-review please review this and tell me whether stale responses stay blocked",
+        user: { login: "author" }
+      },
+      sender: { login: "author" }
+    })
+  )
+  options.request = { ...options.request, eventName: "issue_comment", eventPath: eventFile }
+  const provider = reviewProvider({
+    gate: { decision: "review", reason: "The direct question accompanies a requested full review." },
+    laneInputs: {},
+    synthesis: {
+      direct_answer: "placeholder",
+      summary: "The focused change preserves the stale-response guard and is ready.",
+      since_last_review: null,
+      recommendation: null
+    }
+  })
+
+  await assert.rejects(
+    runReview(options, () => provider),
+    /stand-in word/u
+  )
+  assert.deepEqual(github.writes, [])
+})
+
 test("thread-only reply requests cannot leak into the top-level review body", async t => {
   const github = fakeGitHub({
     reviewComments: [
