@@ -98,9 +98,11 @@ async function reviewBaseUpdate({ delta }: FollowUpPlan): Promise<string | null>
   return summary
 }
 
-/** Nothing changed and nothing was open, so there is nothing to ask a model. */
+/** The author changed nothing and nothing was open, so there is nothing to ask a model. */
 function isUnchanged({ delta, previous }: FollowUpPlan): boolean {
-  return delta.mode === "same_head" && previous.length === 0
+  const authorChangedNothing =
+    delta.mode === "same_head" || (delta.mode === "ancestor_diff" && delta.changedFiles.length === 0)
+  return authorChangedNothing && previous.length === 0
 }
 
 /**
@@ -112,9 +114,11 @@ function isUnchanged({ delta, previous }: FollowUpPlan): boolean {
  */
 export const FollowUpReview: AML.Component<FollowUpProps> = async ({ plan }) => {
   const { github, outcome, queue } = useReviewContext()
-  const [answer, baseSummary]: [FollowUpAnswer, string | null] = isUnchanged(plan)
-    ? [{ previous: [], summary: "Nothing changed since the last review, which left nothing open." }, null]
-    : await Promise.all([evaluate(<FollowUpAgent plan={plan} />, FollowUpAnswerSchema), reviewBaseUpdate(plan)])
+  const reviewChange = async (): Promise<FollowUpAnswer> =>
+    isUnchanged(plan)
+      ? { previous: [], summary: "The change is the same as in the last review, which left nothing open." }
+      : evaluate(<FollowUpAgent plan={plan} />, FollowUpAnswerSchema)
+  const [answer, baseSummary] = await Promise.all([reviewChange(), reviewBaseUpdate(plan)])
 
   queue.beginAudit()
   const findings = [...stillOpen(plan.previous, answer), ...queue.finalize().findings]

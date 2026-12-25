@@ -239,7 +239,8 @@ test("code the base branch brought in can break the change, even when it merges 
       }
     )
     const review = await followUp({ workspace, provider, previous: { headSha: reviewed, open: [] } })
-    assert.deepEqual([review.scope, prompts.length, basePrompts.length], ["follow-up", 1, 1], update)
+    // A clean merge leaves the author's change as it was, so only the base update is reviewed.
+    assert.deepEqual([review.scope, prompts.length, basePrompts.length], ["follow-up", update === "merge" ? 0 : 1, 1])
     assert.match(basePrompts[0], /"sharedNames": \[\s*"toCents"\s*\]/u)
     assert.match(basePrompts[0], /^\+ {2}return cents$/mu)
     assert.equal(review.verdict, "block")

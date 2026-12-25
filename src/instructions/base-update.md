@@ -18,7 +18,7 @@ A list may be empty or incomplete. Search for the names the base update changed 
 
 ## Report
 
-Report only a concrete break or wrong behavior that comes from the two together, with the code on both sides as evidence. Do not review the base branch's own commits, and do not report problems the change already had.
+Report only a concrete break or wrong behavior that comes from the two together, with the code on both sides as evidence. Before reporting, ask whether this worked before the base update. If it was already broken, unfinished or unused then, leave it out: the review of the change covers it. Do not review the base branch's own commits.
 
 - `critical`: exploitable security failure, leaked secret, data loss or corruption, complete outage.
 - `high`: a clear, material regression, authorization failure or contract break.
