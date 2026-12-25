@@ -1846,10 +1846,25 @@ test("a lane whose provider never came back fails the review instead of passing 
   assert.throws(() => readCheckpoint(laneCheckpointDirectory, "intent-contract"))
 })
 
-test("a lane that recovered after retries still counts", async t => {
-  const provider = reviewProvider({ laneSummaries: { "intent-contract": `${retries}Checked the contract.` } })
-  const result = await runReview(reviewOptions(t, fakeGitHub().client), () => provider)
-  assert.equal(result.status, "reviewed")
+test("a lane that recovered after retries still counts, even when its last answer needed one", async t => {
+  const waiting = "Retrying (attempt 1/8, waiting 2s)...Retrying (attempt 2/8, waiting 4s)..."
+  for (const summary of [
+    `${retries}Checked the contract.`,
+    `${waiting}Checked the contract.Retry finished, resuming.`
+  ]) {
+    const provider = reviewProvider({ laneSummaries: { "intent-contract": summary } })
+    const result = await runReview(reviewOptions(t, fakeGitHub().client), () => provider)
+    assert.equal(result.status, "reviewed")
+  }
+})
+
+test("an answer that broke off on the last retry fails the review", async t => {
+  const summary = "Read the diff.Retrying (attempt 8/8, waiting 60s)...Now checkingRetry finished, resuming."
+  const provider = reviewProvider({ laneSummaries: { "intent-contract": summary } })
+  await assert.rejects(
+    runReview(reviewOptions(t, fakeGitHub().client), () => provider),
+    /its retries ran out/u
+  )
 })
 
 test("an audit whose provider never came back fails instead of publishing unaudited findings", async t => {
