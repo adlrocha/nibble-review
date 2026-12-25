@@ -134,14 +134,15 @@ class ReviewDeltaBuilder {
 
     const ancestor = this.#run(["merge-base", "--is-ancestor", lastReviewedCommit, currentHead]).status === 0
     return ancestor
-      ? this.#ancestor(lastReviewedCommit, currentHead)
+      ? this.#ancestor(snapshot.pullRequest.baseRefOid || null, lastReviewedCommit, currentHead)
       : this.#rebase(snapshot.pullRequest.baseRefOid || null, lastReviewedCommit, currentHead)
   }
 
-  /** Uses a normal commit range when the reviewed commit remains in history. */
-  #ancestor(lastReviewedCommit: string, currentHead: string): ReviewDelta {
-    const range = `${lastReviewedCommit}..${currentHead}`
-    const raw = this.#text(["diff", "--find-renames", range])
+  /** Compares with the reviewed commit while it remains in history, leaving out what a base merge brought in. */
+  #ancestor(base: string | null, lastReviewedCommit: string, currentHead: string): ReviewDelta {
+    const updated = this.#withBaseUpdate(base, lastReviewedCommit, currentHead)
+    const from = updated ?? lastReviewedCommit
+    const raw = this.#text(["diff", "--find-renames", from, currentHead])
     if (raw === null) {
       return this.#result(
         "unavailable",
@@ -153,15 +154,34 @@ class ReviewDeltaBuilder {
     const diff = ReviewDiff.from(raw)
     return {
       mode: "ancestor_diff",
-      summary: `Delta from last reviewed commit ${lastReviewedCommit} to current head ${currentHead}.`,
+      summary: updated
+        ? `Delta from last reviewed commit ${lastReviewedCommit} to current head ${currentHead}. The base branch was merged in between; its own changes are left out, and conflicts it caused show as removed conflict markers.`
+        : `Delta from last reviewed commit ${lastReviewedCommit} to current head ${currentHead}.`,
       lastReviewedCommit,
       currentHead,
-      changedFiles: this.#changedFiles(range),
+      changedFiles: this.#changedFiles(from, currentHead),
       oldPatchId: null,
       currentPatchId: this.#patchId(diff.text),
       patchIdsMatch: null,
       text: diff.text
     }
+  }
+
+  /**
+   * The tree the reviewed commit would have after merging the same base commit
+   * the current head contains, or null when no base update came in or git can't
+   * tell. Anything the author changed in the merge still differs from this tree.
+   */
+  #withBaseUpdate(base: string | null, lastReviewedCommit: string, currentHead: string): string | null {
+    const verifiedBase = this.#commit(base)
+    const oldBase = verifiedBase ? this.#text(["merge-base", lastReviewedCommit, verifiedBase]) : null
+    const currentBase = verifiedBase ? this.#text(["merge-base", currentHead, verifiedBase]) : null
+    if (!oldBase || !currentBase || oldBase === currentBase) {
+      return null
+    }
+    const merged = this.#run(["merge-tree", "--write-tree", "--no-messages", lastReviewedCommit, currentBase])
+    // Exit code 1 is a merge with conflicts, whose tree holds the conflict markers.
+    return merged.status === 0 || merged.status === 1 ? merged.stdout.split("\n")[0] || null : null
   }
 
   /** Compares patch ranges after a force-push or rebase changed commit ancestry. */
@@ -200,7 +220,7 @@ class ReviewDeltaBuilder {
       summary: "Commit ancestry changed; comparing the previous and current pull request patch ranges.",
       lastReviewedCommit,
       currentHead,
-      changedFiles: this.#changedFiles(currentRange),
+      changedFiles: this.#changedFiles(currentBase, currentHead),
       oldPatchId,
       currentPatchId,
       patchIdsMatch: oldPatchId && currentPatchId ? oldPatchId === currentPatchId : null,
@@ -236,8 +256,8 @@ class ReviewDeltaBuilder {
     }
   }
 
-  #changedFiles(range: string): string[] {
-    return (this.#text(["diff", "--name-only", range]) || "").split(/\r?\n/u).filter(Boolean)
+  #changedFiles(from: string, to: string): string[] {
+    return (this.#text(["diff", "--name-only", from, to]) || "").split(/\r?\n/u).filter(Boolean)
   }
 
   #patchId(patch: string): string | null {

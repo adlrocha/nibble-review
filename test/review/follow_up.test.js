@@ -180,6 +180,28 @@ test("an amended commit is compared with the one it replaced", async t => {
   assert.match(prompts[0], /rebase_compare[\s\S]*const c = 5/u)
 })
 
+test("code merged from the base branch is left out, but the author's own edits in the merge are not", async t => {
+  const { workspace, reviewed } = reviewedBranch(t)
+  git(workspace, "switch", "main")
+  commit(workspace, "from-main.ts", "export const line = 1\n".repeat(5000))
+  commit(workspace, "example.ts", "const a = 1\nconst fromMain = 9\n")
+  git(workspace, "switch", "feature")
+  assert.throws(() => git(workspace, "merge", "main"))
+  fs.writeFileSync(path.join(workspace, "slipped-in.ts"), "export const slipped = true\n")
+  git(workspace, "add", "slipped-in.ts")
+  commit(workspace, "example.ts", "const a = 1\nconst fromMain = 9\nconst b = 2\nconst c = 7\n")
+  const { prompts, provider } = reviewer({ previous: [], summary: "Merged main." })
+  const review = await followUp({ workspace, provider, previous: { headSha: reviewed, open: [] } })
+
+  assert.equal(review.scope, "follow-up")
+  assert.equal(prompts.length, 1)
+  const comparison = prompts[0].split("<comparison>")[1]
+  assert.match(comparison, /base branch was merged in between/u)
+  assert.doesNotMatch(comparison, /from-main\.ts/u)
+  assert.match(comparison, /^\+export const slipped = true$/mu)
+  assert.match(comparison, /^\+const c = 7$/mu)
+})
+
 test("the same commit with nothing open passes without asking a model", async t => {
   const { workspace, reviewed } = reviewedBranch(t)
   const { prompts, provider } = reviewer(null)
