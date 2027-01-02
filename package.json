@@ -32,7 +32,7 @@
     "@aml-jsx/sdk": "0.10.0",
     "@earendil-works/pi-coding-agent": "1.11.0",
     "@octokit/rest": "^22.0.0",
-    "minimatch": "11.0.13",
+    "minimatch": "11.0.30",
     "pi-acp": "0.0.34",
     "pi-mcp-adapter": "5.2.0",
     "smol-toml": "1.9.1",
@@ -52,9 +52,11 @@
     "@earendil-works/pi-coding-agent": {
       "semver": "7.8.6"
     },
+    "minimatch": "$minimatch",
     "pi-acp": {
       "zod": "$zod"
-    }
+    },
+    "tar": "8.2.3"
   },
   "engines": {
     "node": ">=26.15.1"
