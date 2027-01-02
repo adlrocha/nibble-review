@@ -59,7 +59,8 @@ The engine can stage replies and recognize outstanding thread work, but the exam
 
 pi is the production provider. Before the upstream switch, Singular kept OpenCode because pi's ACP path had not matched its Tool reliability and latency on their fixed PR set; re-measure that on the eval corpus and track pi-acp releases. pi-acp does not forward token usage over ACP, so the runner reads pi's session log instead; drop that once usage is reported natively. The runner also reads that log to tell a finished answer from one cut off by a busy provider; keep that until pi-acp reports a failed turn as failed. Provider adoption must not add provider details to lane or phase components.
 
-Two dependency exceptions to drop when upstream allows it:
+Dependency exceptions to drop when upstream allows it:
 
 - pi 1.11.0 runs from a prebuilt bundle that inlines `semver` 7.8.5, which has a moderate denial of service in range parsing. npm overrides don't reach the bundle and `npm audit` doesn't see it. pi parses ranges when it installs packages, which the isolated reviewer never does. Check the bundle on the next pi update.
 - `package.json` gives pi-acp our zod 4, although pi-acp 0.0.34 declares zod 3, because zod 3 has no release with the fix. pi-acp only imports `zod/v4`, which both majors ship. Check that again on the next pi-acp update.
+- `package.json` forces `minimatch` and `tar` to releases with security fixes, because pi 1.11.0 and the AML SDK 0.10.0 ask for older ones. Drop each override when the package that needs it asks for a fixed release.
